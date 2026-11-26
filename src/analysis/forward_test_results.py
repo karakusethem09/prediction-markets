@@ -108,9 +108,12 @@ def build_positions(entries, resolutions, raw_checks, selected=None):
         names, tokens = (official or {}).get("outcome_names") or [], (official or {}).get("token_ids") or []
         raw = raw_checks.get(entry["market_id"], {"raw_book": "not available"})
         stored = entry["outcome"] if entry["status"] == "settled" else None
+        # The exchange's own time on the book: stored with the entry by the current collector (the books it
+        # archives have none), otherwise read from the original collector's raw book
+        book_time = entry.get("book_exchange_time")
         rows.append({
-            **{k: entry[k] for k in ["market_id", "event_id", "question", "token_id", "recorded_at", "scheduled_end",
-                                     "best_bid", "best_ask", "midpoint", "spread", "ask_size_at_best",
+            **{k: entry[k] for k in ["market_id", "event_id", "question", "token_id", "recorded_at", "run_id",
+                                     "scheduled_end", "best_bid", "best_ask", "midpoint", "spread", "ask_size_at_best",
                                      "fill_price_100", "fill_price_1000", "volume_at_entry", "min_order_size"]},
             "outcome_name": names[0] if tokens[:1] == [entry["token_id"]] else None,
             "first_listed_token": tokens[:1] == [entry["token_id"]],
@@ -123,7 +126,8 @@ def build_positions(entries, resolutions, raw_checks, selected=None):
             "published_taker_fee": (official or {}).get("published_taker_fee"),
             "stored_status": entry["status"],
             "stored_agrees": (status == entry["status"]) and same(outcome, stored),
-            "raw_book": raw["raw_book"], "exchange_time": raw.get("exchange_time"),
+            "raw_book": raw["raw_book"],
+            "exchange_time": book_time if pd.notna(book_time) else raw.get("exchange_time"),
             "ask_levels": raw.get("ask_levels"), "ask_depth_usd": raw.get("ask_depth_usd"),
         })
     return pd.DataFrame(rows)
@@ -193,7 +197,8 @@ def event_ids(rows):
 
 
 def event_bootstrap(rows, n_boot=N_BOOT, seed=0):
-    """95% ranges for the win rate and ROI, resampling whole events (positions in one event share a fate).
+    """95% ranges for the win rate and ROI, resampling whole events (positions in one event can settle
+    differently, but may be related).
     NaN with fewer than 2 settled events: there is nothing to resample."""
     settled = rows[rows["fillable"] & (rows["status"] == "settled")]
     codes, events = pd.factorize(event_ids(settled))
@@ -258,11 +263,13 @@ def subgroup_table(rows, by, labels):
 def price_cohorts(entries):
     """The recorded markets each price selects: (by best ask, by midpoint), two boolean Series.
 
-    Only markets entered with a full quote count (a best ask and a midpoint; not missed or invalid). Best ask
-    in [0.20, 0.30) is Group A's rule; midpoint in the same range is the spec's historical-style comparison,
-    closer to the recorded prices the historical studies selected on."""
-    quoted = ~entries["status"].isin(["missed", "invalid"]) & entries["best_ask"].notna() & entries["midpoint"].notna()
-    inside = lambda prices: quoted & (prices.astype(float) >= GROUP_A[0]) & (prices.astype(float) < GROUP_A[1])
+    Only markets entered with a quote count (not missed or invalid). Best ask in [0.20, 0.30) is exactly Group
+    A's rule, whether or not the book had bids. Midpoint in the same range is the spec's historical-style
+    comparison, closer to the recorded prices the historical studies selected on; it needs a midpoint, which a
+    valid book with asks but no bids doesn't have (forward_test.models.validate_book)."""
+    entered = ~entries["status"].isin(["missed", "invalid"])
+    inside = lambda prices: (entered & prices.notna() & (prices.astype(float) >= GROUP_A[0])
+                             & (prices.astype(float) < GROUP_A[1]))
     return inside(entries["best_ask"]), inside(entries["midpoint"])
 
 
@@ -270,7 +277,9 @@ def price_selection(entries, resolutions, n_boot=N_BOOT):
     """The spec's historical-style comparison: one row per cohort (selected by best ask, by midpoint), each
     position settled by its official per-token result and valued at one contract, at the ask (what a buyer
     pays) and at the midpoint (what a recorded price suggests), with 95% ranges from resampling events.
-    in_both / only_this: how many of the cohort's markets the other price also selects, or doesn't."""
+    in_both / only_this: how many of the cohort's markets the other price also selects, or doesn't.
+    settled / wins / win_rate: every settled position of the cohort (each has an ask). A position without a
+    midpoint is left out of the valuation at the midpoint: settled_with_midpoint says how many it covers."""
     by_ask, by_midpoint = price_cohorts(entries)
     rows = []
     for selected_by, chosen, other in [("best ask", by_ask, by_midpoint), ("midpoint", by_midpoint, by_ask)]:
@@ -281,8 +290,11 @@ def price_selection(entries, resolutions, n_boot=N_BOOT):
             for price, label in [("best_ask", "ask"), ("midpoint", "midpoint")]:
                 valued = scenario_rows(positions, at=price)
                 perf, boot = performance(valued), event_bootstrap(valued, n_boot)
-                row.update({"settled": perf["settled"], "wins": perf["wins"], "win_rate": perf["win_rate"],
-                            f"avg_{label}": perf["avg_price"], f"roi_at_{label}": perf["gross_roi"],
+                if price == "best_ask":
+                    row.update({"settled": perf["settled"], "wins": perf["wins"], "win_rate": perf["win_rate"]})
+                else:
+                    row["settled_with_midpoint"] = perf["settled"]
+                row.update({f"avg_{label}": perf["avg_price"], f"roi_at_{label}": perf["gross_roi"],
                             f"roi_at_{label}_low": boot["roi_low"], f"roi_at_{label}_high": boot["roi_high"]})
         rows.append(row)
     return pd.DataFrame(rows)
@@ -317,6 +329,33 @@ def missed_check(entries, success_times):
     mark = missed["scheduled_end"] - pd.Timedelta(days=7)
     confirmed = [not ((runs >= m) & (runs < m + pd.Timedelta(days=1))).any() for m in mark]
     return pd.DataFrame({"market_id": missed["market_id"].to_numpy(), "confirmed": confirmed})
+
+
+def run_starts(positions, runs):
+    """When each position's run started (database clock). The current collector times each entry when its
+    book was observed, not at the run's start, so runs are told apart by run_id. A run missing from the run
+    log falls back to the position's own entry time."""
+    return run_start(positions, runs).fillna(pd.to_datetime(positions["recorded_at"], utc=True))
+
+
+def run_start(entries, runs):
+    """Each row's run start, NaT if its run isn't logged (looked up in a dict: pandas can't map onto an
+    empty Series of times)."""
+    starts = dict(zip(runs["run_id"], runs["started_at"]))
+    return pd.to_datetime(entries["run_id"].map(lambda run: starts.get(run)), utc=True)
+
+
+def entry_time_sources(entries, runs):
+    """What each entry's recorded_at is: its run's start (the original collector's rule, still used for
+    'missed' labels), or the moment the current collector assembled the entry's observation, at or after its
+    book arrived (book_received_at, stored only by the current collector). Counts of each, and of the rest."""
+    recorded = pd.to_datetime(entries["recorded_at"], utc=True)
+    received = pd.to_datetime(entries.get("book_received_at", pd.Series(None, index=entries.index, dtype=object)),
+                              utc=True)
+    at_start = recorded == run_start(entries, runs)
+    after_book = ~at_start & received.notna() & (recorded >= received)
+    return {"recorded_at_is_run_start": int(at_start.sum()), "recorded_at_after_book": int(after_book.sum()),
+            "recorded_at_other": int((~at_start & ~after_book).sum())}
 
 
 def period(timestamp):
@@ -369,7 +408,9 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
     """Every number in the bundle and the reports, from the loaded inputs (no I/O here).
     runs: forward_test_runs with collected_group_a (load_runs)."""
     positions = build_positions(entries, resolutions, raw_checks)
-    scenarios = {name: scenario_rows(positions, dollars) for name, dollars in SCENARIOS.items()} if len(positions) else {}
+    if len(positions):
+        positions["run_started_at"] = run_starts(positions, runs)
+    scenarios ={name: scenario_rows(positions, dollars) for name, dollars in SCENARIOS.items()} if len(positions) else {}
     perf = {name: {**performance(rows), **event_bootstrap(rows, n_boot)} for name, rows in scenarios.items()}
     # Successful Group A runs: a pilot-only run never looked at Group A's markets, so it can't show the
     # collector was there (the collector's own rule, storage.successful_run_times)
@@ -409,8 +450,7 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
         "recorded_without_quote": int(recorded["best_ask"].isna().sum()),
         "entries_by_period": entries["recorded_at"].map(period).value_counts().to_dict() if len(entries) else {},
         "missed_labels": len(missed), "missed_confirmed": int(missed["confirmed"].sum()),
-        "recorded_at_is_run_start": int((pd.to_datetime(entries["recorded_at"], utc=True) == pd.to_datetime(
-            entries["run_id"].map(runs.set_index("run_id")["started_at"]), utc=True)).sum()) if len(runs) else 0,
+        **entry_time_sources(entries, runs),
         "group_a_positions": len(positions),
         "group_a_events": positions["event_id"].nunique() if len(positions) else 0,
         "group_a_status": positions["status"].value_counts().to_dict() if len(positions) else {},
@@ -418,7 +458,7 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
         "raw_books": positions["raw_book"].value_counts().to_dict() if len(positions) else {},
         "stored_agrees": int(positions["stored_agrees"].sum()) if len(positions) else 0,
         "election_positions": int(positions["category"].eq("Elections").sum()) if len(positions) else 0,
-        "election_entry_runs": positions.loc[positions["category"] == "Elections", "recorded_at"].nunique()
+        "election_entry_runs": positions.loc[positions["category"] == "Elections", "run_id"].nunique()
                                if len(positions) else 0,
         "meets_rules": int(positions["meets_rules"].sum()) if len(positions) else 0,
         "artifact_runs_saved": len([d for d in ARTIFACTS_DIR.iterdir() if d.is_dir()]) if ARTIFACTS_DIR.exists() else 0,
@@ -432,6 +472,7 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
         lags = (pd.to_datetime(positions["exchange_time"], utc=True)
                 - pd.to_datetime(positions["recorded_at"], utc=True)).dt.total_seconds().dropna()
         audit["exchange_lag_seconds"] = (lags.min(), lags.max()) if len(lags) else None
+        audit["exchange_lag_positions"] = len(lags)  # of group_a_positions: the others have no exchange time
     comparison = []
     if settled_one.get("settled"):
         o = settled_one
@@ -647,7 +688,7 @@ def write_bundle(results, out_dir=RESULTS_DIR):
     out_dir.mkdir(parents=True, exist_ok=True)
     positions = results["positions"]
     keep = ["market_id", "event_id", "question", "event_title", "category", "outcome_name", "token_id",
-            "recorded_at", "scheduled_end", "best_bid", "best_ask", "midpoint", "spread", "ask_size_at_best",
+            "recorded_at", "run_id", "scheduled_end", "best_bid", "best_ask", "midpoint", "spread", "ask_size_at_best",
             "fill_price_100", "fill_price_1000", "volume_at_entry", "status", "outcome", "official_close_time",
             "raw_book", "exchange_time", "ask_levels", "stored_agrees"]
     (positions[keep] if len(positions) else pd.DataFrame(columns=keep)).to_csv(out_dir / "positions.csv", index=False)

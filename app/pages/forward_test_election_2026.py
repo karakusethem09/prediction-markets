@@ -175,13 +175,16 @@ st.info(f"**Research verdict: {summary['verdict']}**" + ("" if final else
 
 # 1. Overview
 st.subheader("Overview")
-cards = st.columns(6)
-cards[0].metric("Group A positions", f"{len(positions)}", help="One contract each, best ask in [0.20, 0.30)")
-cards[1].metric("Officially settled", f"{settled}")
-cards[2].metric("Unresolved", f"{int(one['open'])}", help="Not counted as wins or losses")
-cards[3].metric("Won / lost", f"{int(one['wins'])} / {int(one['losses'])}" if settled else "n/a")
-cards[4].metric("Collector runs", f"{audit['online_success']}", help="Successful runs of the online collector")
-cards[5].metric("Markets quoted", f"{audit['recorded_with_quote']:,}",
+void = int(one["void"])  # shown only when there is one, so the cards add up to the positions
+cards = iter(st.columns(7 if void else 6))  # each card takes the next column
+next(cards).metric("Group A positions", f"{len(positions)}", help="One contract each, best ask in [0.20, 0.30)")
+next(cards).metric("Officially settled", f"{settled}")
+next(cards).metric("Unresolved", f"{int(one['open'])}", help="Not counted as wins or losses")
+if void:
+    next(cards).metric("Void", f"{void}", help="Final without a single winner (e.g. split 50/50): not a win or a loss")
+next(cards).metric("Won / lost", f"{int(one['wins'])} / {int(one['losses'])}" if settled else "n/a")
+next(cards).metric("Collector runs", f"{audit['online_success']}", help="Successful runs of the online collector")
+next(cards).metric("Markets quoted", f"{audit['recorded_with_quote']:,}",
                 help=f"Recorded with a real order-book quote at their 7-day mark ({audit['recorded_without_quote']} more "
                      f"had an empty book; {audit['entry_status'].get('missed', 0)} carry a 'missed' label)")
 
@@ -210,11 +213,11 @@ else:
     st.markdown("No position has officially settled yet, so no realized result is shown.")
 st.dataframe(
     performance.assign(win_rate=performance["win_rate"] * 100, gross_roi=performance["gross_roi"] * 100)
-    [["scenario", "fillable", "unfillable", "settled", "open", "wins", "win_rate", "avg_price",
-      "invested", "payout", "gross_profit", "gross_roi", "open_capital", "max_open_capital"]],
+    [["scenario", "fillable", "unfillable", "settled", "open", *(["void"] if void else []), "wins", "win_rate",
+      "avg_price", "invested", "payout", "gross_profit", "gross_roi", "open_capital", "max_open_capital"]],
     column_config={
         "scenario": "Scenario", "fillable": "Fillable", "unfillable": "Unfillable", "settled": "Settled",
-        "open": "Unresolved", "wins": "Wins",
+        "open": "Unresolved", "void": "Void", "wins": "Wins",
         "win_rate": st.column_config.NumberColumn("Win rate", format="%.1f%%"),
         "avg_price": st.column_config.NumberColumn("Avg price paid", format="%.4f"),
         "invested": st.column_config.NumberColumn("Invested (settled)", format="dollar"),
@@ -255,13 +258,15 @@ selection = bundle["price_selection.csv"]
 if not selection.empty:
     st.subheader("Selected by midpoint instead of ask")
     # reindex: a cohort with no positions has no prices or returns, shown as empty cells
-    shown_selection = selection.reindex(columns=["selected_by", "positions", "in_both", "only_this", "settled", "wins",
-                                                 "win_rate", "avg_ask", "avg_midpoint", "roi_at_ask", "roi_at_midpoint"])
+    shown_selection = selection.reindex(columns=["selected_by", "positions", "in_both", "only_this", "settled",
+                                                 "settled_with_midpoint", "wins", "win_rate", "avg_ask", "avg_midpoint",
+                                                 "roi_at_ask", "roi_at_midpoint"])
     for rate in ["win_rate", "roi_at_ask", "roi_at_midpoint"]:
         shown_selection[rate] = shown_selection[rate] * 100
     st.dataframe(shown_selection, column_config={
         "selected_by": "Selected by", "positions": "Positions", "in_both": "Also selected by the other price",
-        "only_this": "Only this price", "settled": "Settled", "wins": "Wins",
+        "only_this": "Only this price", "settled": "Settled", "settled_with_midpoint": "Settled with a midpoint",
+        "wins": "Wins",
         "win_rate": st.column_config.NumberColumn("Win rate", format="%.1f%%"),
         "avg_ask": st.column_config.NumberColumn("Avg ask (settled)", format="%.3f"),
         "avg_midpoint": st.column_config.NumberColumn("Avg midpoint (settled)", format="%.3f"),
@@ -270,7 +275,8 @@ if not selection.empty:
     }, hide_index=True)
     st.caption("The same recorded markets selected by midpoint in [0.20, 0.30), closer to the recorded prices the "
                "historical study used, instead of by best ask. One contract each, settled by the official result and "
-               "valued at the ask (what a buyer pays) and at the midpoint. The verdict uses only the ask.")
+               "valued at the ask (what a buyer pays) and at the midpoint, which leaves out positions without one (a "
+               "book with asks but no bids). The verdict uses only the ask.")
 
 sports = bundle["sports_split.csv"]
 if not sports.empty:

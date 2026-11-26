@@ -1,5 +1,5 @@
 {
-  "as_of_utc": "2026-11-26T09:43:21.210085+00:00",
+  "as_of_utc": "2026-11-26T10:07:46.542109+00:00",
   "verdict": "PENDING: 20 of 100 settled Group A positions needed for the spec's verdict.",
   "historical": {
     "markets": 390,
@@ -12,7 +12,7 @@
     "roi_high": 0.522
   },
   "audit": {
-    "as_of_utc": "2026-11-26T09:43:21.210085+00:00",
+    "as_of_utc": "2026-11-26T10:07:46.542109+00:00",
     "online_runs": 102,
     "online_success": 98,
     "online_logged_failures": 0,
@@ -68,6 +68,8 @@
     "missed_labels": 387,
     "missed_confirmed": 0,
     "recorded_at_is_run_start": 758,
+    "recorded_at_after_book": 197,
+    "recorded_at_other": 0,
     "group_a_positions": 29,
     "group_a_events": 28,
     "group_a_status": {
@@ -94,9 +96,10 @@
     ],
     "first_listed_token": 29,
     "exchange_lag_seconds": [
-      -0.028526,
+      -8.207319,
       16.173474
     ],
+    "exchange_lag_positions": 26,
     "binomial_at_most_wins": 0.017721606698714937,
     "pilot_totals": {
       "observations": 298897.0,

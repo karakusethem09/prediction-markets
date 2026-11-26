@@ -32,13 +32,17 @@ def resolution(i, final, won):
             "published_taker_fee": 0}
 
 
-def write_bundle(folder, settled=True):
-    """Six positions: with settled=True, four settled (one win) and two unresolved."""
+def write_bundle(folder, settled=True, void=False):
+    """Six positions: with settled=True, four settled (one win) and two unresolved; with void=True the last one
+    is void instead (final without a single winner)."""
     entries, resolutions = [], []
     for i in range(6):
         final = settled and i < 4
         entries.append(entry(i, 0.20 + 0.01 * i, "settled" if final else "open", float(i == 1) if final else np.nan))
         resolutions.append(resolution(i, final, won=(i == 1)))
+    if void:
+        entries[5]["status"] = "void"
+        resolutions[5] = resolution(5, True, won=False) | {"winners": {"tok5": False, "no5": False}}
     runs = pd.DataFrame({"run_id": [1], "started_at": [T0], "finished_at": [T0], "status": ["success"],
                          "entered": [6], "missed": [0], "settled": [0], "collected_group_a": [True]})
     github = pd.DataFrame({"github_run_id": [10], "created_at": [T0 - pd.Timedelta(minutes=2)],
@@ -75,8 +79,21 @@ def test_populated_page_shows_every_section_without_a_database(tmp_path, monkeyp
     metrics = {m.label: m.value for m in app.metric}
     assert metrics["Group A positions"] == "6" and metrics["Officially settled"] == "4"
     assert metrics["Unresolved"] == "2" and metrics["Won / lost"] == "1 / 3"
+    assert "Void" not in metrics  # no void position: no card for it
     assert metrics["$1,000 orders fillable"] == "5 of 6"  # one recorded book couldn't take $1,000
     assert "PENDING: 4 of 100" in app.info[0].value  # never a success indicator before the spec's verdict
+
+
+def test_a_void_position_has_its_own_card_so_the_counts_add_up(tmp_path, monkeypatch, no_database):
+    write_bundle(tmp_path, void=True)
+    app = open_page(tmp_path, monkeypatch)
+
+    assert not app.exception
+    metrics = {m.label: m.value for m in app.metric}
+    assert (metrics["Officially settled"], metrics["Unresolved"], metrics["Void"]) == ("4", "1", "1")
+    assert metrics["Group A positions"] == "6" and metrics["Won / lost"] == "1 / 3"
+    performance = next(t.value for t in app.dataframe if "scenario" in t.value.columns)
+    assert list(performance["void"]) == [1, 1, 1]
 
 
 def test_the_midpoint_comparison_and_the_sports_split_are_shown_side_by_side(tmp_path, monkeypatch, no_database):
@@ -86,6 +103,7 @@ def test_the_midpoint_comparison_and_the_sports_split_are_shown_side_by_side(tmp
     selection = next(v for k, v in tables.items() if "selected_by" in k)
     # Market 0's ask is 0.200 but its midpoint 0.195: selected by the ask only
     assert list(selection["selected_by"]) == ["best ask", "midpoint"] and list(selection["positions"]) == [6, 5]
+    assert list(selection["settled_with_midpoint"]) == [4, 3]  # how many settled positions the midpoint values
     sports = next(v for k, v in tables.items() if "median_hours_to_close" in k)
     assert list(sports["markets"]) == ["Single game or match", "Other"] and list(sports["positions"]) == [0, 6]
     # Settled markets 0-3 were entered 0-3 hours after T0 and closed 48 hours after it

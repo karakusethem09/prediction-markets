@@ -51,9 +51,13 @@ def checklist(results):
          + (f", {status.get('unmatched', 0)} unmatched" if status.get("unmatched") else "")),
         ("11. Unique events", f"{a['events']:,} among recorded markets; {a['group_a_events']} among Group A positions"),
         ("12. Original timestamps preserved",
-         f"Each entry's time equals its run's start (database clock) for {a['recorded_at_is_run_start']} of "
-         f"{a['entries']} entries" + (f"; the exchange's own book timestamps are {lag[0]:+.2f} s to {lag[1]:+.2f} s "
-                                      "from it (negative: the book's time was just before the run start)" if lag else "")
+         f"An entry's time is its run's start (database clock) for {a['recorded_at_is_run_start']} of {a['entries']} "
+         "entries (the original collector's rule, still used for 'missed' labels), and the moment the current "
+         "collector assembled the entry's observation, at or after its order book arrived, for "
+         f"{a['recorded_at_after_book']}" + (f"; {a['recorded_at_other']} fit neither" if a["recorded_at_other"] else "")
+         + (f". The exchange's own book timestamps, for the {a['exchange_lag_positions']} of {a['group_a_positions']} "
+            f"positions that have one, are {lag[0]:+.2f} s to {lag[1]:+.2f} s from the entry's time (negative: the "
+            "book's time was before it)" if lag else "")
          + ". The collector only ever updates an entry's settlement fields"
          + ("; the quotes still match the raw books (13)." if not raw.get("mismatch") else
             f"; {raw['mismatch']} quotes do NOT match their raw books (13).")),
@@ -100,9 +104,13 @@ def audit_markdown(results):
         "",
         markdown_table(pd.DataFrame([
             ("Official test: runs", "online database, `forward_test_runs`", "`started_at`: the database clock when a run began"),
-            ("Official test: entries", "online database, `forward_test_entries`", "`recorded_at` = its run's `started_at` (the old collector stored no request times)"),
+            ("Official test: entries", "online database, `forward_test_entries`",
+             "`recorded_at`: its run's `started_at` for the original collector's entries (it stored no request times) "
+             "and for 'missed' labels; for the current collector's entries, when the entry's observation was "
+             "assembled, just after its book arrived (`book_received_at`)"),
             ("Order books at entry", "raw responses in the collector's GitHub artifacts, saved locally before they expired",
-             "`timestamp` in each book: the exchange's own time, in milliseconds"),
+             "the exchange's own time: `timestamp` in the original collector's books, in milliseconds; the current "
+             "collector archives books without it and stores it with the entry (`book_exchange_time`)"),
             ("Official settlement", "the exchange's market data, read at the audit", "`closedTime`: when the market closed; the audit time is `as_of_utc`"),
             ("Run history", "GitHub's public API for the workflow", "`created_at`: when GitHub queued the run"),
             ("Election pilot", "local database only, `forward_test_observations`", "`observed_at` and request/response times, recorded by the new collector"),
@@ -210,6 +218,8 @@ def price_selection_table(by):
         "Also selected by the other price": lambda r: count(r.get("in_both")),
         "Selected only by this price": lambda r: count(r.get("only_this")),
         "Officially settled": lambda r: count(r.get("settled")),
+        "Settled positions valued at the midpoint": lambda r: count(r.get("settled_with_midpoint"))
+                                                              + ("" if missing(r.get("settled")) else f" of {int(r['settled'])}"),
         "Wins": lambda r: count(r.get("wins")),
         "Win rate": lambda r: fmt_pct(r.get("win_rate")),
         "Average ask (settled)": lambda r: price(r.get("avg_ask")),
@@ -228,16 +238,18 @@ def price_selection_lines(table):
         "## Historical-style comparison: the same markets selected by midpoint",
         "",
         "The spec also asks how much the historical studies were flattered by using recorded prices. Every "
-        "recorded market with a full quote (a best ask and a midpoint; not missed or invalid) is selected twice "
-        "with the same [0.20, 0.30) range: by **best ask**, Group A's rule, and by **midpoint**, closer to the "
-        "recorded prices the historical studies selected on. Each position is settled by the exchange's official "
-        "per-token result and valued at one contract, at the ask (what a buyer pays) and at the midpoint (what a "
-        "recorded price suggests). The spec's verdict uses only the positions selected and bought at the ask.",
+        "recorded market entered with a quote (not missed or invalid) is selected twice with the same [0.20, 0.30) "
+        "range: by **best ask**, Group A's rule, and by **midpoint**, closer to the recorded prices the historical "
+        "studies selected on (a book with asks but no bids has no midpoint). Each position is settled by the "
+        "exchange's official per-token result and valued at one contract, at the ask (what a buyer pays) and at the "
+        "midpoint (what a recorded price suggests); a position without a midpoint is left out of the valuation at "
+        "the midpoint, and the table says how many settled positions it covers. The spec's verdict uses only the "
+        "positions selected and bought at the ask.",
         "",
     ]
     by = table.set_index("selected_by")
     if not by["positions"].sum():
-        return lines + ["No recorded market with a full quote is in either cohort yet.", ""]
+        return lines + ["No recorded market is in either cohort yet.", ""]
     ask, mid = by.loc["best ask"], by.loc["midpoint"]
     lines += [markdown_table(price_selection_table(by)), "",
               f"Both prices select {int(ask['in_both'])} of these markets, only the ask {int(ask['only_this'])} and only "
@@ -279,12 +291,20 @@ def sports_split_lines(table):
         "before or during the match.", ""]
 
 
+def not_counted(one):
+    """The positions that are neither wins nor losses, so the totals add up: unresolved, and void if any."""
+    if not one["void"]:
+        return f"{one['open']} remain unresolved and are not counted as wins or losses."
+    return (f"{one['open']} remain unresolved and {one['void']} {'is' if one['void'] == 1 else 'are'} void (final "
+            "without a single winner, e.g. split 50/50); neither is counted as a win or a loss.")
+
+
 def settled_summary(one, a):
     """Executive-summary lines that exist only once positions have officially settled."""
     return [
         f"- **{one['settled']} have officially settled: {one['wins']} won, {one['losses']} lost** "
         f"(win rate {fmt_pct(one['win_rate'])}, against an average entry ask of {one['avg_price']:.3f}). "
-        f"{one['open']} remain unresolved and are not counted as wins or losses.",
+        + not_counted(one),
         f"- **Gross result at the best ask, one contract each:** {fmt_money(one['gross_profit'])} on "
         f"{fmt_money(one['invested'])} invested, ROI **{fmt_pct(one['gross_roi'])}** (95% range from resampling events: "
         f"{fmt_pct(one['roi_low'])} to {fmt_pct(one['roi_high'])}). Net of fees: not available (no verified fee model).",
@@ -309,9 +329,9 @@ def results_markdown(results):
     table = performance_frame(results)
     settled = positions[positions["status"] == "settled"]
     election = positions["category"].eq("Elections").sum()
-    per_run = positions.groupby("recorded_at").size()
-    same_run, busiest_run = per_run.max(), per_run.idxmax()
-    busiest_end = positions.loc[positions["recorded_at"] == busiest_run, "scheduled_end"].mode().iloc[0]
+    per_run = positions.groupby("run_id").size()  # entry times are per observation: a run is its run_id
+    same_run, busiest = per_run.max(), positions[positions["run_id"] == per_run.idxmax()]
+    busiest_start, busiest_end = busiest["run_started_at"].iloc[0], busiest["scheduled_end"].mode().iloc[0]
     to_close = (pd.to_datetime(settled["official_close_time"], utc=True)
                 - pd.to_datetime(settled["recorded_at"], utc=True)).map(hours)
     close_by_category = (settled.assign(h=to_close).groupby("category")["h"].median()
@@ -320,10 +340,10 @@ def results_markdown(results):
     conc = results["concentration"]
     comparison = results["comparison"].copy()
     final = one["settled"] >= VERDICT_AT  # the spec's decision rule can be applied
-    elections = positions[positions["category"] == "Elections"]["recorded_at"]
-    election_runs = (f"{len(elections)} are election markets, entered in {elections.nunique()} run(s) "
-                     f"({', '.join(sorted({f'{t:%Y-%m-%d}' for t in elections}))})" if len(elections) else
-                     "none are election markets")
+    elections = positions[positions["category"] == "Elections"]
+    election_runs = (f"{len(elections)} are election markets, entered in {elections['run_id'].nunique()} run(s) "
+                     f"({', '.join(sorted({f'{t:%Y-%m-%d}' for t in elections['run_started_at']}))})" if len(elections)
+                     else "none are election markets")
     lines = [
         "# Group A forward test: results through the 2026 US election",
         "",
@@ -342,7 +362,8 @@ def results_markdown(results):
         f"quotes between {fmt_time(positions['recorded_at'].min())} and {fmt_time(positions['recorded_at'].max())}; "
         f"{election_runs}.",
         *(settled_summary(one, a) if one["settled"] else [
-            f"- **No position has officially settled yet** ({one['open']} unresolved), so no realized result is shown."]),
+            f"- **No position has officially settled yet** ({one['open']} unresolved"
+            + (f", {one['void']} void" if one["void"] else "") + "), so no realized result is shown."]),
         "",
         "## Research question and frozen hypothesis",
         "",
@@ -364,7 +385,7 @@ def results_markdown(results):
         f"- Official test: {a['online_success']} successful collector runs from {fmt_time(a['first_success'])} to "
         f"{fmt_time(a['last_success'])} (GitHub Actions, results stored in the online database).",
         f"- Positions entered by UTC day: {', '.join(f'{n} {p}' for p, n in a['group_a_by_period'].items())}.",
-        f"- {same_run} positions were entered in a single run ({fmt_time(busiest_run)}), when markets scheduled to end "
+        f"- {same_run} positions were entered in a single run (started {fmt_time(busiest_start)}), when markets scheduled to end "
         f"at {fmt_time(busiest_end)} crossed their 7-day mark.",
         "- The election pilot (observations only) ran on a local computer and has no trades by design; it is "
         "described in the data audit, not used here.",
@@ -394,7 +415,9 @@ def results_markdown(results):
         markdown_table(pd.DataFrame({
             "Scenario": table["scenario"],
             "Fillable": [f"{f} of {p} ({fmt_pct(s, 0)})" for f, p, s in zip(table["fillable"], table["positions"], table["fillable_share"])],
-            "Settled": table["settled"], "Unresolved": table["open"], "Wins": table["wins"],
+            "Settled": table["settled"], "Unresolved": table["open"],
+            **({"Void": table["void"]} if table["void"].any() else {}),  # final without a single winner
+            "Wins": table["wins"],
             "Win rate": table["win_rate"].map(fmt_pct),
             "Avg price paid": table["avg_price"].map(lambda v: "n/a" if pd.isna(v) else f"{v:.4f}"),
             "Break-even win rate": table["break_even_win_rate"].map(fmt_pct),
@@ -436,7 +459,8 @@ def results_markdown(results):
         f"{', '.join(f'{n} {c}' for c, n in positions['category'].value_counts().items())}.",
         f"- At most {conc.get('max_positions_per_event', 0)} position(s) per event"
         + (", so no two positions share an event" if conc.get("max_positions_per_event", 0) == 1 else
-           ": positions in the same event share their outcome")
+           ": positions in the same event can settle differently but may be related, so the 95% ranges resample "
+           "each event as a whole")
         + (f"; the largest single event accounts for {fmt_pct(conc.get('largest_event_share_of_abs_profit'))} of the "
            "absolute profit and loss." if one["settled"] else "."),
         *([f"- Median time from entry to official close: {', '.join(f'{c} {h}' for c, h in close_by_category.items())}. "
@@ -498,7 +522,8 @@ def results_markdown(results):
            "reflect dependence between different election events."] if not final else []),
         f"- {a['raw_books'].get('expired before the audit', 0)} positions can't be re-checked against raw books "
         "(artifacts expired); their quotes rest on the stored entry only.",
-        "- Entry times are the run's start; the book was read a few seconds later.",
+        "- Entry times of the original collector's positions are their run's start (the book was read a few seconds "
+        "later); the current collector records each entry just after its book arrived.",
         "- No fees, no market impact of our own orders, no partial fills: a filled paper order isn't a real fill.",
         f"- {one['open']} positions are unresolved; the result can change when they settle.",
         "",

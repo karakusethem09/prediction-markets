@@ -253,25 +253,28 @@ def test_the_bundle_holds_aggregates_and_positions_but_no_secrets(tmp_path):
 
 def price_selection_entries():
     """a: selected by both prices; b: by the ask only; c: by the midpoint only (its ask is 0.31, so not Group A);
-    x, m, n: never selected (invalid, missed, and no midpoint because the book had no bids)."""
+    n: by the ask only, like any Group A position, though it has no midpoint (a valid book with asks but no
+    bids); x, m: never selected (invalid, missed)."""
     return [entry("a", 0.25, outcome=1.0), entry("b", 0.20, midpoint=0.195),
             entry("c", 0.31, midpoint=0.29, outcome=1.0, group_a=False),
             entry("x", 0.25, status="invalid", group_a=False),
             entry("m", 0.25, status="missed", group_a=False, best_ask=None, midpoint=None),
-            entry("n", 0.25, midpoint=None, status="open", outcome=np.nan)]
+            entry("n", 0.25, best_bid=None, midpoint=None, spread=None, status="open", outcome=np.nan)]
 
 
 def test_the_midpoint_cohort_is_built_from_every_quoted_entry_not_only_group_a():
     entries = pd.DataFrame(price_selection_entries())
     by_ask, by_midpoint = ftr.price_cohorts(entries)
-    assert list(entries.loc[by_ask, "market_id"]) == ["a", "b"]
+    assert list(entries.loc[by_ask, "market_id"]) == ["a", "b", "n"]  # exactly Group A, midpoint or not
     assert list(entries.loc[by_midpoint, "market_id"]) == ["a", "c"]
 
     table = ftr.price_selection(entries, [resolution("a", won=True), resolution("b"), resolution("c", won=True)],
                                 n_boot=50).set_index("selected_by")
 
-    assert table.loc["best ask", ["positions", "in_both", "only_this", "settled", "wins"]].tolist() == [2, 1, 1, 2, 1]
+    # n has no official result here: it is in the ask cohort but not settled, so no return changes
+    assert table.loc["best ask", ["positions", "in_both", "only_this", "settled", "wins"]].tolist() == [3, 1, 2, 2, 1]
     assert table.loc["midpoint", ["positions", "in_both", "only_this", "settled", "wins"]].tolist() == [2, 1, 1, 2, 2]
+    assert table["settled_with_midpoint"].tolist() == [2, 2]
     # One contract each, the same official results, valued at two prices: profit / capital
     assert table.loc["best ask", "roi_at_ask"] == pytest.approx((2 - 1 - 0.25 - 0.20) / (0.25 + 0.20))
     assert table.loc["best ask", "roi_at_midpoint"] == pytest.approx((2 - 1 - 0.245 - 0.195) / (0.245 + 0.195))
@@ -290,9 +293,29 @@ def test_the_midpoint_comparison_leaves_the_group_a_results_and_verdict_unchange
     assert pd.Series(one).equals(pd.Series(group_a_only["performance"]["1 contract"]))
     assert list(results["positions"]["market_id"]) == ["a", "b", "n"] and results["verdict"] == group_a_only["verdict"]
     ask = results["price_selection"].set_index("selected_by").loc["best ask"]
-    # n (no midpoint) isn't in the comparison, so its ask cohort matches Group A's settled result exactly
+    # n has no midpoint but is a Group A position: the ask cohort is Group A exactly, with its settled result
+    assert ask["positions"] == len(results["positions"]) and ask["settled"] == one["settled"]
     assert (ask["roi_at_ask"], ask["roi_at_ask_low"], ask["roi_at_ask_high"]) == pytest.approx(
         (one["gross_roi"], one["roi_low"], one["roi_high"]))
+
+
+def test_a_group_a_position_without_a_midpoint_stays_in_the_ask_cohort_once_it_settles():
+    # "nobid": a valid book with asks but no bids (forward_test.models.validate_book), so no midpoint
+    entries = [entry("a", 0.25, outcome=1.0), entry("b", 0.22),
+               entry("nobid", 0.24, best_bid=None, midpoint=None, spread=None, outcome=1.0)]
+    results = analyze(entries, [resolution("a", won=True), resolution("b"), resolution("nobid", won=True)])
+    one = results["performance"]["1 contract"]
+    ask = results["price_selection"].set_index("selected_by").loc["best ask"]
+
+    # The column labelled Group A holds exactly Group A's positions and settled result
+    assert (ask["positions"], ask["settled"], ask["wins"]) == (3, 3, 2)
+    assert (len(results["positions"]), one["settled"], one["wins"]) == (3, 3, 2)
+    assert (ask["roi_at_ask"], ask["roi_at_ask_low"], ask["roi_at_ask_high"]) == pytest.approx(
+        (one["gross_roi"], one["roi_low"], one["roi_high"]))
+    # Valued at the midpoint it is left out, and the table says how many settled positions that covers
+    assert ask["settled_with_midpoint"] == 2
+    assert ask["roi_at_midpoint"] == pytest.approx((1 - 0.245 - 0.215) / (0.245 + 0.215))
+    assert "| Settled positions valued at the midpoint | 2 of 3 | 2 of 2 |" in results_markdown(results)
 
 
 def test_sports_matches_are_told_apart_by_the_recorded_question_with_their_hours_to_close():
@@ -321,12 +344,12 @@ def test_the_report_and_the_bundle_hold_the_midpoint_comparison_and_the_sports_s
 
     assert "## Historical-style comparison: the same markets selected by midpoint" in text
     assert "| Measure | Selected by best ask (Group A) | Selected by midpoint |" in text
-    assert "Both prices select 2 of these markets, only the ask 1 and only the midpoint 1." in text
+    assert "Both prices select 2 of these markets, only the ask 2 and only the midpoint 1." in text
     assert "## Sports matches versus other markets" in text
     assert ("held a median of 6.0 hours for single games or matches and 160.0 hours (6.7 days) for other markets, "
             "from entry to official close: a sports market's scheduled end is set days after the match") in text
     ftr.write_bundle(results, tmp_path)
-    assert list(pd.read_csv(tmp_path / "price_selection.csv")["positions"]) == [3, 3]
+    assert list(pd.read_csv(tmp_path / "price_selection.csv")["positions"]) == [4, 3]
     assert list(pd.read_csv(tmp_path / "sports_split.csv")["positions"]) == [1, 3]
 
 
@@ -488,3 +511,84 @@ def test_a_run_still_running_long_after_it_started_counts_as_failed():
     results = ftr.analyze(pd.DataFrame([entry("a", 0.25)]), runs, [resolution("a")], {}, GITHUB, None,
                           as_of=as_of, n_boot=50)
     assert results["audit"]["online_logged_failures"] == 2
+
+
+# ---------- entry times, runs, void positions and events (second review) ----------
+
+def test_the_exchange_time_is_the_one_stored_with_the_entry_or_else_the_raw_books():
+    # The current collector stores the book's exchange time with the entry (the books it archives have none);
+    # an older entry has only its raw book's timestamp, and "expired" has neither
+    stored = T0 + pd.Timedelta(hours=1, seconds=-0.4)
+    entries = [entry("old", 0.25), entry("new", 0.25, hours=1, book_exchange_time=stored),
+               entry("expired", 0.25, hours=2)]
+    raw = {"old": {"raw_book": "verified", "exchange_time": T0 + pd.Timedelta(seconds=2)},
+           "new": {"raw_book": "verified", "exchange_time": None}}
+    results = ftr.analyze(pd.DataFrame(entries), RUNS, [resolution(m) for m in ["old", "new", "expired"]], raw,
+                          GITHUB, None, as_of=T0 + pd.Timedelta(days=10), n_boot=50)
+
+    times = results["positions"]["exchange_time"]
+    assert times.iloc[:2].tolist() == [T0 + pd.Timedelta(seconds=2), stored] and pd.isna(times.iloc[2])
+    assert results["audit"]["exchange_lag_seconds"] == pytest.approx((-0.4, 2.0))
+    assert ("The exchange's own book timestamps, for the 2 of 3 positions that have one, are -0.40 s to +2.00 s "
+            "from the entry's time") in audit_markdown(results)
+
+
+def test_positions_entered_in_one_run_count_as_one_run_whatever_their_entry_times(tmp_path):
+    # The current collector times each entry when its book was observed: run 1 began just before midnight
+    # and recorded two election markets after it, run 2 one more two days later
+    start = pd.Timestamp("2026-10-28 23:59:30", tz="UTC")
+    runs = pd.DataFrame({"run_id": [1, 2], "started_at": [start, start + pd.Timedelta(days=2)],
+                         "finished_at": [start, start + pd.Timedelta(days=2)], "status": ["success"] * 2,
+                         "entered": [2, 1], "missed": [0, 0], "settled": [0, 0], "collected_group_a": [True, True]})
+    entries = [entry("a", 0.25, recorded_at=start + pd.Timedelta(seconds=10)),
+               entry("b", 0.25, recorded_at=start + pd.Timedelta(seconds=40)),
+               entry("c", 0.25, recorded_at=start + pd.Timedelta(days=2, seconds=10), run_id=2)]
+    resolutions = [resolution(m, closed_hours=24 * 5, tags=("midterms",)) for m in ["a", "b", "c"]]
+    results = ftr.analyze(pd.DataFrame(entries), runs, resolutions, {}, GITHUB, None,
+                          as_of=start + pd.Timedelta(days=10), n_boot=50)
+    text = results_markdown(results)
+
+    assert results["audit"]["election_entry_runs"] == 2
+    assert "3 are election markets, entered in 2 run(s) (2026-10-28, 2026-10-30)" in text  # the runs' own dates
+    assert "2 positions were entered in a single run (started 2026-10-28 23:59:30 UTC)" in text
+    ftr.write_bundle(results, tmp_path)
+    assert list(pd.read_csv(tmp_path / "positions.csv")["run_id"]) == [1, 1, 2]
+
+
+def test_the_audit_says_which_entry_times_are_the_run_start_and_which_follow_the_book():
+    # Run 1 began at T0. The original collector stamped every entry with its run's start, and the current one
+    # still does for 'missed' labels, but it times an entered market just after its book arrived
+    received = T0 + pd.Timedelta(seconds=3)
+    entries = [entry("old", 0.25),
+               entry("new", 0.25, recorded_at=received + pd.Timedelta(milliseconds=5), book_received_at=received),
+               entry("late", 0.25, status="missed", group_a=False)]
+    results = analyze(entries, [resolution("old"), resolution("new")])
+    audit = results["audit"]
+
+    assert (audit["recorded_at_is_run_start"], audit["recorded_at_after_book"], audit["recorded_at_other"]) == (2, 1, 0)
+    assert ("An entry's time is its run's start (database clock) for 2 of 3 entries (the original collector's rule, "
+            "still used for 'missed' labels), and the moment the current collector assembled the entry's "
+            "observation, at or after its order book arrived, for 1.") in audit_markdown(results)
+
+
+def test_a_void_position_is_counted_wherever_positions_are_totalled():
+    entries = [entry("won", 0.25, outcome=1.0), entry("lost", 0.25), entry("open", 0.25, status="open", outcome=np.nan),
+               entry("void", 0.25, status="void", outcome=np.nan)]
+    official_void = resolution("void") | {"winners": {"tok-void": False, "other-void": False}}
+    resolutions = [resolution("won", won=True), resolution("lost"), resolution("open", final=False), official_void]
+    text = results_markdown(analyze(entries, resolutions))
+
+    # 2 settled + 1 unresolved + 1 void = the 4 positions
+    assert "**4 Group A paper positions**" in text and "**2 have officially settled: 1 won, 1 lost**" in text
+    assert "1 remain unresolved and 1 is void (final without a single winner" in text
+    assert "| Settled | Unresolved | Void | Wins |" in text
+    without_void = results_markdown(analyze(entries[:3], resolutions[:3]))
+    assert "| Settled | Unresolved | Wins |" in without_void and " void" not in without_void.split("## Research")[0]
+
+
+def test_positions_in_one_event_are_called_related_not_sharing_an_outcome():
+    # Two questions in one event, settled differently: one won, one lost
+    entries = [entry("a1", 0.25, outcome=1.0, event_id="A"), entry("a2", 0.25, event_id="A")]
+    text = results_markdown(analyze(entries, [resolution("a1", won=True), resolution("a2")]))
+    assert "share their outcome" not in text
+    assert "positions in the same event can settle differently but may be related" in text
