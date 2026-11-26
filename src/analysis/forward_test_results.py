@@ -7,7 +7,8 @@ defines. Nothing here writes to a database, and a rerun never changes a recorded
 
 Sources (all read-only):
   - the online forward-test tables, forward_test_runs and forward_test_entries: the official test
-  - each Group A position's official result, matched by its exact outcome token (collector.official_resolution)
+  - each Group A position's official result, matched by its exact outcome token (collector.official_resolution),
+    and that of each market selected by midpoint instead, for the historical-style comparison (price_selection)
   - the raw order books in the collector's GitHub artifacts, saved locally (ARTIFACTS_DIR)
   - the forward-test workflow's run history, and its schedule at each run's commit, from GitHub's public API
   - the local election-pilot observations (local database): described only, the pilot has no trades
@@ -31,6 +32,7 @@ import numpy as np
 import pandas as pd
 import psycopg
 
+from analysis.group_a_deep_dive import is_single_game
 from extract.polymarket import get_with_retry
 from forward_test import collector
 from forward_test.models import (
@@ -92,10 +94,11 @@ def category(tags, title):
     return "Other"
 
 
-def build_positions(entries, resolutions, raw_checks):
+def build_positions(entries, resolutions, raw_checks, selected=None):
     """One row per Group A paper position: the entry exactly as recorded, its official result (matched by
-    its outcome token) and whether its quote could be re-derived from the raw order book."""
-    group_a = entries[entries["in_group_a"].fillna(False).astype(bool)]
+    its outcome token) and whether its quote could be re-derived from the raw order book.
+    selected: other entries to treat as positions instead (a boolean Series), e.g. a price_cohorts() cohort."""
+    group_a = entries[entries["in_group_a"].fillna(False).astype(bool) if selected is None else selected]
     resolved = {r["market_id"]: r for r in resolutions}
     rows = []
     for entry in group_a.sort_values("recorded_at").to_dict("records"):
@@ -126,17 +129,19 @@ def build_positions(entries, resolutions, raw_checks):
     return pd.DataFrame(rows)
 
 
-def scenario_rows(positions, dollars=None):
+def scenario_rows(positions, dollars=None, at="best_ask"):
     """Every position under one sizing scenario.
 
-    dollars=None: one contract bought at the best ask. Otherwise an order of `dollars` walked up the asks
-    recorded at entry (its average price, fill_price_<dollars>, was recorded then). An order the recorded
-    book couldn't fill completely is 'unfillable': kept and counted, never included in the returns.
-    Profit = payout - capital, only for officially settled positions. Fees are not included.
+    dollars=None: one contract bought at the best ask (at="midpoint": valued at the midpoint instead, as a
+    recorded price would value it; only for the historical-style comparison, price_selection). Otherwise an
+    order of `dollars` walked up the asks recorded at entry (its average price, fill_price_<dollars>, was
+    recorded then). An order the recorded book couldn't fill completely is 'unfillable': kept and counted,
+    never included in the returns. Profit = payout - capital, only for officially settled positions. Fees are
+    not included.
     """
     rows = positions[["market_id", "event_id", "category", "status", "outcome", "recorded_at",
                       "official_close_time", "volume_at_entry", "best_ask", "spread", "min_order_size"]].copy()
-    price = rows["best_ask"] if dollars is None else positions[f"fill_price_{dollars}"]
+    price = positions[at] if dollars is None else positions[f"fill_price_{dollars}"]
     rows["price"] = price.astype(float)
     rows["fillable"] = rows["price"].notna()
     rows["shares"] = 1.0 if dollars is None else dollars / rows["price"]
@@ -250,6 +255,60 @@ def subgroup_table(rows, by, labels):
     return table
 
 
+def price_cohorts(entries):
+    """The recorded markets each price selects: (by best ask, by midpoint), two boolean Series.
+
+    Only markets entered with a full quote count (a best ask and a midpoint; not missed or invalid). Best ask
+    in [0.20, 0.30) is Group A's rule; midpoint in the same range is the spec's historical-style comparison,
+    closer to the recorded prices the historical studies selected on."""
+    quoted = ~entries["status"].isin(["missed", "invalid"]) & entries["best_ask"].notna() & entries["midpoint"].notna()
+    inside = lambda prices: quoted & (prices.astype(float) >= GROUP_A[0]) & (prices.astype(float) < GROUP_A[1])
+    return inside(entries["best_ask"]), inside(entries["midpoint"])
+
+
+def price_selection(entries, resolutions, n_boot=N_BOOT):
+    """The spec's historical-style comparison: one row per cohort (selected by best ask, by midpoint), each
+    position settled by its official per-token result and valued at one contract, at the ask (what a buyer
+    pays) and at the midpoint (what a recorded price suggests), with 95% ranges from resampling events.
+    in_both / only_this: how many of the cohort's markets the other price also selects, or doesn't."""
+    by_ask, by_midpoint = price_cohorts(entries)
+    rows = []
+    for selected_by, chosen, other in [("best ask", by_ask, by_midpoint), ("midpoint", by_midpoint, by_ask)]:
+        row = {"selected_by": selected_by, "positions": int(chosen.sum()), "in_both": int((chosen & other).sum()),
+               "only_this": int((chosen & ~other).sum())}
+        positions = build_positions(entries, resolutions, {}, chosen)
+        if len(positions):  # an empty cohort has nothing to value
+            for price, label in [("best_ask", "ask"), ("midpoint", "midpoint")]:
+                valued = scenario_rows(positions, at=price)
+                perf, boot = performance(valued), event_bootstrap(valued, n_boot)
+                row.update({"settled": perf["settled"], "wins": perf["wins"], "win_rate": perf["win_rate"],
+                            f"avg_{label}": perf["avg_price"], f"roi_at_{label}": perf["gross_roi"],
+                            f"roi_at_{label}_low": boot["roi_low"], f"roi_at_{label}_high": boot["roi_high"]})
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+SPORTS_SPLIT = ["Single game or match", "Other"]  # group_a_deep_dive's labels
+
+
+def sports_split(one, questions):
+    """Group A positions (one contract at the ask) split by the historical deep dive's question rule
+    (group_a_deep_dive.is_single_game), which needs only the question recorded with each entry: single
+    sports games or matches, whose scheduled end is set days after the match, and everything else. With the
+    median hours from entry to official close of the settled positions."""
+    kind = is_single_game(questions.fillna("")).map({True: SPORTS_SPLIT[0], False: SPORTS_SPLIT[1]})
+    table = []
+    for label in SPORTS_SPLIT:
+        part = one[kind == label]
+        perf = performance(part)
+        settled = part[part["fillable"] & (part["status"] == "settled")]
+        held = (pd.to_datetime(settled["official_close_time"], utc=True)
+                - pd.to_datetime(settled["recorded_at"], utc=True)).dt.total_seconds() / 3600
+        table.append({"markets": label, "positions": perf["positions"], "settled": perf["settled"],
+                      "wins": perf["wins"], "gross_roi": perf["gross_roi"], "median_hours_to_close": held.median()})
+    return pd.DataFrame(table)
+
+
 def missed_check(entries, success_times):
     """Stored 'missed' labels re-checked with the corrected rule: missed only if no successful run happened
     in the first day after the market's 7-day mark (forward_test.models.entry_decision)."""
@@ -329,6 +388,7 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
         for by, label in [("category", "category"), ("election", "election vs other"), ("volume", "volume"),
                           ("spread_size", "spread at entry")]:
             subgroups += subgroup_table(one, by, label)
+    sports = sports_split(one, positions["question"]) if one is not None and len(one) else pd.DataFrame()
     settled_one = perf.get("1 contract", {})
     audit = {
         "as_of_utc": as_of,
@@ -388,6 +448,7 @@ def analyze(entries, runs, resolutions, raw_checks, github_runs, pilot, as_of, n
             "exposure": {name: exposure(rows, as_of) for name, rows in scenarios.items()},
             "concentration": concentration(one) if one is not None else {},
             "subgroups": pd.DataFrame(subgroups), "comparison": pd.DataFrame(comparison), "runs": runs,
+            "price_selection": price_selection(entries, resolutions, n_boot), "sports_split": sports,
             "verdict": verdict(settled_one, has_records=len(entries) > 0)}
 
 
@@ -530,9 +591,11 @@ def load_inputs(database_url):
     entries = read_query(database_url, "SELECT * FROM forward_test_entries")
     github_runs = load_github_runs()
     group_a = entries[entries["in_group_a"].fillna(False).astype(bool)]
+    by_ask, by_midpoint = price_cohorts(entries)  # the historical-style comparison settles these too
+    checked = entries[entries["in_group_a"].fillna(False).astype(bool) | by_ask | by_midpoint]
     evidence = collector.Evidence(datetime.now(timezone.utc))  # raw responses kept under data/raw/forward_test/
     resolutions = [collector.official_resolution(e["market_id"], e["event_id"], evidence)
-                   for e in group_a.to_dict("records")]
+                   for e in checked.to_dict("records")]
     return entries, runs, resolutions, raw_book_checks(group_a, runs, github_runs), github_runs, load_pilot()
 
 
@@ -591,6 +654,8 @@ def write_bundle(results, out_dir=RESULTS_DIR):
     performance_frame(results).to_csv(out_dir / "performance.csv", index=False)
     results["comparison"].to_csv(out_dir / "comparison.csv", index=False)
     results["subgroups"].to_csv(out_dir / "subgroups.csv", index=False)
+    results["price_selection"].to_csv(out_dir / "price_selection.csv", index=False)
+    results["sports_split"].to_csv(out_dir / "sports_split.csv", index=False)
     runs = results["runs"]
     runs = runs[runs["collected_group_a"].astype(bool)]  # the page is about Group A: no pilot-only runs
     runs[["run_id", "started_at", "finished_at", "status", "entered", "missed", "settled"]].to_csv(

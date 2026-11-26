@@ -70,12 +70,37 @@ def test_populated_page_shows_every_section_without_a_database(tmp_path, monkeyp
     assert not app.exception
     assert [h.value for h in app.subheader] == [
         "Overview", "Collection timeline", "Performance by position size", "Group A versus the historical study",
+        "Selected by midpoint instead of ask", "Sports matches versus other markets",
         "Spread and execution price", "Individual positions", "Data quality", "Limitations and method"]
     metrics = {m.label: m.value for m in app.metric}
     assert metrics["Group A positions"] == "6" and metrics["Officially settled"] == "4"
     assert metrics["Unresolved"] == "2" and metrics["Won / lost"] == "1 / 3"
     assert metrics["$1,000 orders fillable"] == "5 of 6"  # one recorded book couldn't take $1,000
     assert "PENDING: 4 of 100" in app.info[0].value  # never a success indicator before the spec's verdict
+
+
+def test_the_midpoint_comparison_and_the_sports_split_are_shown_side_by_side(tmp_path, monkeypatch, no_database):
+    write_bundle(tmp_path)
+    app = open_page(tmp_path, monkeypatch)
+    tables = {tuple(t.value.columns): t.value for t in app.dataframe}
+    selection = next(v for k, v in tables.items() if "selected_by" in k)
+    # Market 0's ask is 0.200 but its midpoint 0.195: selected by the ask only
+    assert list(selection["selected_by"]) == ["best ask", "midpoint"] and list(selection["positions"]) == [6, 5]
+    sports = next(v for k, v in tables.items() if "median_hours_to_close" in k)
+    assert list(sports["markets"]) == ["Single game or match", "Other"] and list(sports["positions"]) == [0, 6]
+    # Settled markets 0-3 were entered 0-3 hours after T0 and closed 48 hours after it
+    assert any("n/a for single games or matches and 46.5 hours for other markets" in c.value for c in app.caption)
+
+
+def test_a_bundle_written_before_the_two_new_tables_still_opens(tmp_path, monkeypatch, no_database):
+    write_bundle(tmp_path)
+    for name in ["price_selection.csv", "sports_split.csv"]:  # the published bundle until it is regenerated
+        (tmp_path / name).unlink()
+    app = open_page(tmp_path, monkeypatch)
+    assert not app.exception
+    headings = [h.value for h in app.subheader]
+    assert "Selected by midpoint instead of ask" not in headings and "Sports matches versus other markets" not in headings
+    assert "Group A versus the historical study" in headings and "Spread and execution price" in headings
 
 
 def test_search_filters_the_position_table(tmp_path, monkeypatch, no_database):

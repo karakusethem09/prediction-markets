@@ -240,12 +240,102 @@ def test_the_bundle_holds_aggregates_and_positions_but_no_secrets(tmp_path):
     results = analyze([entry("a", 0.25, outcome=1.0), entry("b", 0.25)], [resolution("a", won=True), resolution("b")])
     ftr.write_bundle(results, tmp_path)
     assert {p.name for p in tmp_path.iterdir()} == {"positions.csv", "performance.csv", "comparison.csv",
-                                                    "subgroups.csv", "runs.csv", "pilot_daily.csv", "summary.json"}
+                                                    "subgroups.csv", "price_selection.csv", "sports_split.csv",
+                                                    "runs.csv", "pilot_daily.csv", "summary.json"}
     text = " ".join(p.read_text() for p in tmp_path.iterdir())
     assert "postgresql://" not in text and "password" not in text.lower()
     performance = pd.read_csv(tmp_path / "performance.csv")
     assert list(performance["scenario"]) == ["1 contract", "$100", "$1,000"]
     assert performance["net_roi"].isna().all()  # no verified fee model: never a net figure
+
+
+# ---------- the historical-style comparison and the sports split ----------
+
+def price_selection_entries():
+    """a: selected by both prices; b: by the ask only; c: by the midpoint only (its ask is 0.31, so not Group A);
+    x, m, n: never selected (invalid, missed, and no midpoint because the book had no bids)."""
+    return [entry("a", 0.25, outcome=1.0), entry("b", 0.20, midpoint=0.195),
+            entry("c", 0.31, midpoint=0.29, outcome=1.0, group_a=False),
+            entry("x", 0.25, status="invalid", group_a=False),
+            entry("m", 0.25, status="missed", group_a=False, best_ask=None, midpoint=None),
+            entry("n", 0.25, midpoint=None, status="open", outcome=np.nan)]
+
+
+def test_the_midpoint_cohort_is_built_from_every_quoted_entry_not_only_group_a():
+    entries = pd.DataFrame(price_selection_entries())
+    by_ask, by_midpoint = ftr.price_cohorts(entries)
+    assert list(entries.loc[by_ask, "market_id"]) == ["a", "b"]
+    assert list(entries.loc[by_midpoint, "market_id"]) == ["a", "c"]
+
+    table = ftr.price_selection(entries, [resolution("a", won=True), resolution("b"), resolution("c", won=True)],
+                                n_boot=50).set_index("selected_by")
+
+    assert table.loc["best ask", ["positions", "in_both", "only_this", "settled", "wins"]].tolist() == [2, 1, 1, 2, 1]
+    assert table.loc["midpoint", ["positions", "in_both", "only_this", "settled", "wins"]].tolist() == [2, 1, 1, 2, 2]
+    # One contract each, the same official results, valued at two prices: profit / capital
+    assert table.loc["best ask", "roi_at_ask"] == pytest.approx((2 - 1 - 0.25 - 0.20) / (0.25 + 0.20))
+    assert table.loc["best ask", "roi_at_midpoint"] == pytest.approx((2 - 1 - 0.245 - 0.195) / (0.245 + 0.195))
+    assert table.loc["midpoint", "roi_at_ask"] == pytest.approx(2 / (0.25 + 0.31) - 1)
+    assert table.loc["midpoint", "roi_at_midpoint"] == pytest.approx(2 / (0.245 + 0.29) - 1)
+    assert table.loc["midpoint", ["avg_ask", "avg_midpoint"]].tolist() == pytest.approx([0.28, 0.2675])
+
+
+def test_the_midpoint_comparison_leaves_the_group_a_results_and_verdict_unchanged():
+    resolutions = [resolution("a", won=True), resolution("b"), resolution("c", won=True), resolution("n", final=False)]
+    results = analyze(price_selection_entries(), resolutions)
+    group_a_only = analyze([e for e in price_selection_entries() if e["market_id"] != "c"], resolutions)
+
+    one = results["performance"]["1 contract"]
+    # the midpoint-only market c is never a position
+    assert pd.Series(one).equals(pd.Series(group_a_only["performance"]["1 contract"]))
+    assert list(results["positions"]["market_id"]) == ["a", "b", "n"] and results["verdict"] == group_a_only["verdict"]
+    ask = results["price_selection"].set_index("selected_by").loc["best ask"]
+    # n (no midpoint) isn't in the comparison, so its ask cohort matches Group A's settled result exactly
+    assert (ask["roi_at_ask"], ask["roi_at_ask_low"], ask["roi_at_ask_high"]) == pytest.approx(
+        (one["gross_roi"], one["roi_low"], one["roi_high"]))
+
+
+def test_sports_matches_are_told_apart_by_the_recorded_question_with_their_hours_to_close():
+    entries = [entry("tennis", 0.25, outcome=1.0, question="Lyon Open: Luca Van Assche vs Lorenzo Musetti"),
+               entry("game", 0.22, question="Will the Lakers win on 2026-11-01?"),
+               entry("fed", 0.28, question="Will the Fed cut rates in November?"),
+               entry("later", 0.24, status="open", outcome=np.nan, question="Will it snow in Paris?")]
+    resolutions = [resolution("tennis", won=True, closed_hours=8), resolution("game", closed_hours=20),
+                   resolution("fed", closed_hours=160), resolution("later", final=False)]
+
+    table = analyze(entries, resolutions)["sports_split"].set_index("markets")
+
+    assert table.loc["Single game or match", ["positions", "settled", "wins"]].tolist() == [2, 2, 1]
+    assert table.loc["Other", ["positions", "settled", "wins"]].tolist() == [2, 1, 0]
+    assert table["median_hours_to_close"].tolist() == [14.0, 160.0]  # the open position has no close yet
+    assert table.loc["Single game or match", "gross_roi"] == pytest.approx(1 / (0.25 + 0.22) - 1)
+    assert table.loc["Other", "gross_roi"] == -1
+
+
+def test_the_report_and_the_bundle_hold_the_midpoint_comparison_and_the_sports_split(tmp_path):
+    entries = price_selection_entries() + [entry("match", 0.26, question="Paris Masters: Fritz vs Alcaraz")]
+    results = analyze(entries, [resolution("a", won=True, closed_hours=150), resolution("b", closed_hours=170),
+                                resolution("c", won=True), resolution("n", final=False),
+                                resolution("match", closed_hours=6)])
+    text = results_markdown(results)
+
+    assert "## Historical-style comparison: the same markets selected by midpoint" in text
+    assert "| Measure | Selected by best ask (Group A) | Selected by midpoint |" in text
+    assert "Both prices select 2 of these markets, only the ask 1 and only the midpoint 1." in text
+    assert "## Sports matches versus other markets" in text
+    assert ("held a median of 6.0 hours for single games or matches and 160.0 hours (6.7 days) for other markets, "
+            "from entry to official close: a sports market's scheduled end is set days after the match") in text
+    ftr.write_bundle(results, tmp_path)
+    assert list(pd.read_csv(tmp_path / "price_selection.csv")["positions"]) == [3, 3]
+    assert list(pd.read_csv(tmp_path / "sports_split.csv")["positions"]) == [1, 3]
+
+
+def test_an_empty_midpoint_cohort_is_reported_without_made_up_numbers():
+    # The only position's ask is 0.20 but its midpoint 0.195: nothing is selected by midpoint
+    text = results_markdown(analyze([entry("a", 0.20)], [resolution("a")]))
+    assert "Both prices select 0 of these markets, only the ask 1 and only the midpoint 0." in text
+    assert "| Return at the midpoint, one contract each (95% range) | -100.0% | n/a |" in text
+    assert "Selected and valued by midpoint" not in text and not re.search(r"\bnan\b", text)
 
 
 # ---------- regressions found by the independent review ----------

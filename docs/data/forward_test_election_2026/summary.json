@@ -1,6 +1,6 @@
 {
-  "as_of_utc": "2026-11-07T03:31:56.728874+00:00",
-  "verdict": "PENDING: 17 of 100 settled Group A positions needed for the spec's verdict.",
+  "as_of_utc": "2026-11-26T09:43:21.210085+00:00",
+  "verdict": "PENDING: 20 of 100 settled Group A positions needed for the spec's verdict.",
   "historical": {
     "markets": 390,
     "events": 356,
@@ -12,72 +12,92 @@
     "roi_high": 0.522
   },
   "audit": {
-    "as_of_utc": "2026-11-07T03:31:56.728874+00:00",
-    "online_runs": 57,
-    "online_success": 57,
+    "as_of_utc": "2026-11-26T09:43:21.210085+00:00",
+    "online_runs": 102,
+    "online_success": 98,
     "online_logged_failures": 0,
     "first_success": "2026-10-22T12:21:05.773609+00:00",
-    "last_success": "2026-11-07T01:10:29.236746+00:00",
+    "last_success": "2026-11-26T08:54:36.428468+00:00",
     "runs_by_period": {
+      "after Nov 3": 51,
       "before Nov 3": 44,
-      "after Nov 3": 10,
       "Nov 3": 3
     },
-    "github_scheduled_runs": 58,
-    "github_failed_runs": 1,
+    "github_scheduled_runs": 97,
+    "github_failed_runs": 2,
     "github_failed_times": [
-      "2026-10-25T05:12:44+00:00"
+      "2026-10-25T05:12:44+00:00",
+      "2026-11-07T05:30:36+00:00"
     ],
-    "cron_slots": 126,
-    "median_gap_hours": 6.540085035555555,
-    "max_gap_hours": 12.996993715833334,
-    "entries": 758,
+    "schedules": [
+      {
+        "every_hours": 3,
+        "first_run": "2026-10-22T12:19:02+00:00",
+        "last_run": "2026-11-07T22:14:50+00:00",
+        "scheduled_runs": 61,
+        "slots": 133
+      },
+      {
+        "every_hours": 12,
+        "first_run": "2026-11-08T18:04:24+00:00",
+        "last_run": "2026-11-26T08:52:50+00:00",
+        "scheduled_runs": 36,
+        "slots": 36
+      }
+    ],
+    "cron_slots": 169,
+    "median_gap_hours": 8.489209018055556,
+    "max_gap_hours": 16.145271534166667,
+    "entries": 955,
     "entry_status": {
+      "settled": 430,
       "missed": 387,
-      "settled": 351,
-      "open": 20
+      "open": 120,
+      "invalid": 16,
+      "void": 2
     },
-    "markets": 758,
-    "events": 384,
-    "recorded_with_quote": 343,
-    "recorded_without_quote": 28,
+    "markets": 955,
+    "events": 478,
+    "recorded_with_quote": 524,
+    "recorded_without_quote": 44,
     "entries_by_period": {
       "before Nov 3": 623,
-      "after Nov 3": 89,
+      "after Nov 3": 286,
       "Nov 3": 46
     },
     "missed_labels": 387,
     "missed_confirmed": 0,
     "recorded_at_is_run_start": 758,
-    "group_a_positions": 20,
-    "group_a_events": 20,
+    "group_a_positions": 29,
+    "group_a_events": 28,
     "group_a_status": {
-      "settled": 17,
-      "open": 3
+      "settled": 20,
+      "open": 8,
+      "void": 1
     },
     "group_a_by_period": {
       "before Nov 3": 19,
-      "after Nov 3": 1
+      "after Nov 3": 10
     },
     "raw_books": {
-      "verified": 17,
+      "verified": 26,
       "expired before the audit": 3
     },
-    "stored_agrees": 20,
-    "election_positions": 10,
-    "election_entry_runs": 1,
-    "meets_rules": 20,
-    "artifact_runs_saved": 49,
+    "stored_agrees": 29,
+    "election_positions": 12,
+    "election_entry_runs": 3,
+    "meets_rules": 29,
+    "artifact_runs_saved": 77,
     "election_entries": [
       "2026-10-28T10:00:43.829526+00:00",
-      "2026-10-28T10:00:43.829526+00:00"
+      "2026-11-23T08:14:19.939159+00:00"
     ],
-    "first_listed_token": 20,
+    "first_listed_token": 29,
     "exchange_lag_seconds": [
       -0.028526,
       16.173474
     ],
-    "binomial_at_most_wins": 0.04441018885104225,
+    "binomial_at_most_wins": 0.017721606698714937,
     "pilot_totals": {
       "observations": 298897.0,
       "runs": 236.0,
@@ -88,28 +108,28 @@
     }
   },
   "concentration": {
-    "settled_events": 17,
-    "max_positions_per_event": 1,
-    "largest_event_share_of_abs_profit": 0.15157256536566882
+    "settled_events": 20,
+    "max_positions_per_event": 2,
+    "largest_event_share_of_abs_profit": 0.13404825737265416
   },
   "exposure": {
     "1 contract": {
       "max_open_positions": 14,
       "max_open_capital": 3.508,
       "max_capital_at": "2026-10-30T10:26:55.087841+00:00",
-      "total_capital": 4.9079999999999995
+      "total_capital": 6.968
     },
     "$100": {
       "max_open_positions": 14,
       "max_open_capital": 1400.0,
       "max_capital_at": "2026-10-30T10:26:55.087841+00:00",
-      "total_capital": 2000.0
+      "total_capital": 2900.0
     },
     "$1,000": {
       "max_open_positions": 14,
       "max_open_capital": 14000.0,
       "max_capital_at": "2026-10-30T10:26:55.087841+00:00",
-      "total_capital": 20000.0
+      "total_capital": 29000.0
     }
   },
   "sources": {

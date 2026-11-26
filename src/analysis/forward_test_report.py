@@ -193,6 +193,92 @@ def positions_table(positions):
         "result": "Official result", "raw": "Raw book"})
 
 
+def missing(value):
+    return value is None or pd.isna(value)
+
+
+def price_selection_table(by):
+    """The historical-style comparison side by side: one column per cohort, one row per measure.
+    by: analyze()'s price_selection table indexed by selected_by."""
+    count = lambda v: "0" if missing(v) else f"{int(v)}"
+    price = lambda v: "n/a" if missing(v) else f"{v:.3f}"
+    roi = lambda r, at: ("n/a" if missing(r.get(f"roi_at_{at}")) else fmt_pct(r[f"roi_at_{at}"])
+                         + ("" if missing(r.get(f"roi_at_{at}_low")) else
+                            f" ({fmt_pct(r[f'roi_at_{at}_low'])} to {fmt_pct(r[f'roi_at_{at}_high'])})"))
+    measures = {
+        "Positions": lambda r: count(r.get("positions")),
+        "Also selected by the other price": lambda r: count(r.get("in_both")),
+        "Selected only by this price": lambda r: count(r.get("only_this")),
+        "Officially settled": lambda r: count(r.get("settled")),
+        "Wins": lambda r: count(r.get("wins")),
+        "Win rate": lambda r: fmt_pct(r.get("win_rate")),
+        "Average ask (settled)": lambda r: price(r.get("avg_ask")),
+        "Average midpoint (settled)": lambda r: price(r.get("avg_midpoint")),
+        "Return at the ask, one contract each (95% range)": lambda r: roi(r, "ask"),
+        "Return at the midpoint, one contract each (95% range)": lambda r: roi(r, "midpoint"),
+    }
+    cohorts = {"Selected by best ask (Group A)": by.loc["best ask"], "Selected by midpoint": by.loc["midpoint"]}
+    return pd.DataFrame({"Measure": list(measures),
+                         **{name: [shown(row) for shown in measures.values()] for name, row in cohorts.items()}})
+
+
+def price_selection_lines(table):
+    """The section on the spec's historical-style comparison (analyze()'s price_selection)."""
+    lines = [
+        "## Historical-style comparison: the same markets selected by midpoint",
+        "",
+        "The spec also asks how much the historical studies were flattered by using recorded prices. Every "
+        "recorded market with a full quote (a best ask and a midpoint; not missed or invalid) is selected twice "
+        "with the same [0.20, 0.30) range: by **best ask**, Group A's rule, and by **midpoint**, closer to the "
+        "recorded prices the historical studies selected on. Each position is settled by the exchange's official "
+        "per-token result and valued at one contract, at the ask (what a buyer pays) and at the midpoint (what a "
+        "recorded price suggests). The spec's verdict uses only the positions selected and bought at the ask.",
+        "",
+    ]
+    by = table.set_index("selected_by")
+    if not by["positions"].sum():
+        return lines + ["No recorded market with a full quote is in either cohort yet.", ""]
+    ask, mid = by.loc["best ask"], by.loc["midpoint"]
+    lines += [markdown_table(price_selection_table(by)), "",
+              f"Both prices select {int(ask['in_both'])} of these markets, only the ask {int(ask['only_this'])} and only "
+              f"the midpoint {int(mid['only_this'])}."
+              + ("" if missing(ask.get("roi_at_ask")) or missing(mid.get("roi_at_midpoint")) else
+                 f" Selected and valued by midpoint, as a historical study would, the return is "
+                 f"{fmt_pct(mid['roi_at_midpoint'])}; selected and bought at the ask, as Group A is, "
+                 f"{fmt_pct(ask['roi_at_ask'])}: a difference of "
+                 f"{(mid['roi_at_midpoint'] - ask['roi_at_ask']) * 100:+.1f} points on these markets."), ""]
+    return lines
+
+
+def sports_split_lines(table):
+    """The section on sports matches versus other markets (analyze()'s sports_split)."""
+    lines = [
+        "## Sports matches versus other markets",
+        "",
+        "Group A positions split by the question rule of the historical deep dive "
+        "([`group_a_deep_dive.md`](group_a_deep_dive.md)): a **single game or match** if the question contains "
+        "`vs`, `win on <date>`, a point spread like `(-1.5)` or `O/U`; everything else is **other**. The rule "
+        "reads only the question recorded with each entry. Descriptive, not a tested rule.",
+        "",
+    ]
+    if not len(table):
+        return lines + ["No Group A position was recorded yet.", ""]
+    hours_text = lambda h: "n/a (none settled)" if missing(h) else f"{h:.1f} hours" + (f" ({h / 24:.1f} days)"
+                                                                                         if h >= 48 else "")
+    shown = pd.DataFrame({
+        "Markets": table["markets"], "Positions": table["positions"], "Settled": table["settled"],
+        "Wins": table["wins"], "Return at the ask": table["gross_roi"].map(fmt_pct),
+        "Median hours from entry to official close": table["median_hours_to_close"].map(
+            lambda h: "n/a" if missing(h) else f"{h:.1f}")})
+    held = table.set_index("markets")["median_hours_to_close"]
+    return lines + [
+        markdown_table(shown), "",
+        f"Settled positions were held a median of {hours_text(held['Single game or match'])} for single games or "
+        f"matches and {hours_text(held['Other'])} for other markets, from entry to official close: a sports "
+        "market's scheduled end is set days after the match, so an entry 7 days before that end can fall just "
+        "before or during the match.", ""]
+
+
 def settled_summary(one, a):
     """Executive-summary lines that exist only once positions have officially settled."""
     return [
@@ -375,6 +461,7 @@ def results_markdown(results):
         "The historical numbers come from recorded prices selected after looking at the history "
         "([`group_a_deep_dive.md`](group_a_deep_dive.md)); they are context, not a proven expected return.",
         "",
+        *price_selection_lines(results["price_selection"]),
         "## Exploratory subgroups (not validated strategies)",
         "",
         "Defined after seeing the data, from tiny samples. They describe where the results came from; none of them "
@@ -388,6 +475,7 @@ def results_markdown(results):
         lines += [markdown_table(sub.rename(columns={"split": "Split", "subgroup": "Subgroup", "positions": "Positions",
                                                      "settled": "Settled", "wins": "Wins", "win_rate": "Win rate",
                                                      "avg_price": "Avg ask", "gross_roi": "Gross ROI"})), ""]
+    lines += sports_split_lines(results["sports_split"])
     lines += [
         "## Why the results may differ from the historical study",
         "",

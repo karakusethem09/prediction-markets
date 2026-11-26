@@ -49,7 +49,9 @@ def load_bundle(folder, modified):  # `modified` makes a new bundle replace the 
     if not (folder / "summary.json").exists():
         return None
     tables = {}
-    for name in ["positions.csv", "performance.csv", "comparison.csv", "subgroups.csv", "runs.csv", "pilot_daily.csv"]:
+    # A file missing from an older bundle (e.g. price_selection.csv, sports_split.csv) reads as an empty table
+    for name in ["positions.csv", "performance.csv", "comparison.csv", "subgroups.csv", "price_selection.csv",
+                 "sports_split.csv", "runs.csv", "pilot_daily.csv"]:
         try:
             tables[name] = pd.read_csv(folder / name)
         except (FileNotFoundError, pd.errors.EmptyDataError):
@@ -247,6 +249,43 @@ if not comparison.empty:
         "Forward test": [shown_value(m, v) for m, v in zip(comparison["measure"], comparison["forward_test"])],
         "Historical (retrospective)": [shown_value(m, v) for m, v in zip(comparison["measure"], comparison["historical"])],
     }), hide_index=True)
+
+# 4b. The spec's historical-style comparison, and sports versus other markets (not in bundles written before them)
+selection = bundle["price_selection.csv"]
+if not selection.empty:
+    st.subheader("Selected by midpoint instead of ask")
+    # reindex: a cohort with no positions has no prices or returns, shown as empty cells
+    shown_selection = selection.reindex(columns=["selected_by", "positions", "in_both", "only_this", "settled", "wins",
+                                                 "win_rate", "avg_ask", "avg_midpoint", "roi_at_ask", "roi_at_midpoint"])
+    for rate in ["win_rate", "roi_at_ask", "roi_at_midpoint"]:
+        shown_selection[rate] = shown_selection[rate] * 100
+    st.dataframe(shown_selection, column_config={
+        "selected_by": "Selected by", "positions": "Positions", "in_both": "Also selected by the other price",
+        "only_this": "Only this price", "settled": "Settled", "wins": "Wins",
+        "win_rate": st.column_config.NumberColumn("Win rate", format="%.1f%%"),
+        "avg_ask": st.column_config.NumberColumn("Avg ask (settled)", format="%.3f"),
+        "avg_midpoint": st.column_config.NumberColumn("Avg midpoint (settled)", format="%.3f"),
+        "roi_at_ask": st.column_config.NumberColumn("Return at the ask", format="%.1f%%"),
+        "roi_at_midpoint": st.column_config.NumberColumn("Return at the midpoint", format="%.1f%%"),
+    }, hide_index=True)
+    st.caption("The same recorded markets selected by midpoint in [0.20, 0.30), closer to the recorded prices the "
+               "historical study used, instead of by best ask. One contract each, settled by the official result and "
+               "valued at the ask (what a buyer pays) and at the midpoint. The verdict uses only the ask.")
+
+sports = bundle["sports_split.csv"]
+if not sports.empty:
+    st.subheader("Sports matches versus other markets")
+    st.dataframe(sports.assign(gross_roi=sports["gross_roi"] * 100), column_config={
+        "markets": "Markets", "positions": "Positions", "settled": "Settled", "wins": "Wins",
+        "gross_roi": st.column_config.NumberColumn("Return at the ask", format="%.1f%%"),
+        "median_hours_to_close": st.column_config.NumberColumn("Median hours, entry to close", format="%.1f"),
+    }, hide_index=True)
+    held = {m: "n/a" if pd.isna(h) else f"{h:.1f} hours" for m, h in zip(sports["markets"], sports["median_hours_to_close"])}
+    st.caption(f"Settled positions were held a median of {held.get('Single game or match', 'n/a')} for single games "
+               f"or matches and {held.get('Other', 'n/a')} for other markets: a sports market's scheduled end is set "
+               "days after the match, so an entry 7 days before that end can fall just before or during the match. "
+               "Single game or match: the question contains vs, win on a date, a point spread or O/U (the "
+               "historical deep dive's rule).")
 
 # 5. Spread and execution price
 st.subheader("Spread and execution price")
