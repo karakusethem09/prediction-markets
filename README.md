@@ -19,7 +19,7 @@ If the answer is yes at every price level, the market is **calibrated**: its pri
 *These numbers come from the data as of October 20, 2026 (10,768 markets with snapshots). The live dashboard always shows the latest numbers, which shift slightly as new markets resolve.*
 
 1. **The crowd is well calibrated.** On average, prices were only **1.2, 1.9 and 2.0 percentage points** away from what actually happened, 1, 7 and 30 days before the market closed (on the 3,513 markets with all three; 95% intervals [0.9, 2.1], [1.5, 3.0] and [1.4, 3.2]).
-2. **Prices get sharper as the deadline approaches.** On the same markets, the Brier score (lower is better) falls from **0.089** at 30 days to **0.067** at 7 days to **0.046** at 1 day.
+2. **Prices get sharper as the deadline approaches.** On the same markets, the Brier score (lower is better) falls from **0.089** at 30 days to **0.067** at 7 days to **0.046** at 1 day. But many of those prices were already near-certain (99% or more, or 1% or less): 1,308 of the 3,513 at 30 days, 1,833 at 7 days and 2,322 at 1 day. On the rest the Brier score falls only a little (**0.141**, **0.138** and **0.136**, on 2,205, 1,680 and 1,191 markets), and the stored data can't tell whether a near-certain price means the result was already known or the market was an easy call from the start.
 3. **Overall, prices are a little too extreme.** On all markets with a price at each horizon (10,765 at 1 day, 6,662 at 7 days, 3,515 at 30 days), the *calibration slope*, fitted on prices between 5% and 95%, is **0.74** [0.68, 0.79] one day before close, **0.72** [0.66, 0.80] at 7 days and **0.82** [0.71, 0.93] at 30 days. A slope of 1 would mean honest prices; below 1 means things happen closer to 50% than priced. For example, across all markets, outcomes priced 10–20% one day before close happened **25.1%** of the time against an average price of **14.9%** (534 markets). This is the opposite of the well-known *favorite–longshot bias*, where long shots are usually overpriced.
 4. **Close to the end, the bias comes mostly from shorter markets.** On the 3,513 long-running markets with all three horizons it is clear only 30 days out (0.82 [0.70, 0.93]); at 1 and 7 days the intervals include 1 (0.97 [0.80, 1.17] and 0.90 [0.78, 1.04]), so at those horizons the "too extreme" finding rests on the all-markets sample. That points at markets open only days or weeks, like sports games: the next thing to test.
 5. **The intervals account for related markets.** Markets in one event (e.g. candidates in an election) share an outcome, so all intervals come from an [event-level bootstrap](src/analysis/bootstrap.py) that resamples whole events. It widens them only slightly, and no conclusion changes.
@@ -81,16 +81,16 @@ The only way to test the trade at prices a buyer could actually have paid is to 
 
 The rules were fixed on 2026-10-21, before any data was collected. A market is entered at the first collector run once its scheduled end is 7 days or less away (within a day of that mark), if it has at least $100,000 traded at that moment, and it is a Group A position if its **best ask** (the price a buyer actually pays) is in [0.20, 0.30). One contract is held until the market officially settles. The verdict comes after 100 settled positions: the test supports the historical finding only if the return at the best ask is positive *and* the lower end of its 95% range is above zero.
 
-Status as of 2026-11-07 ([full results](docs/election_2026_forward_test_results.md), and the **Forward Test — Election 2026** page of the [live dashboard](https://polymarket-calibration.streamlit.app)):
+Status as of 2026-11-26 ([full results](docs/election_2026_forward_test_results.md), and the **Forward Test — Election 2026** page of the [live dashboard](https://polymarket-calibration.streamlit.app)):
 
 | | |
 |---|---|
-| Verdict | **Pending:** 17 of the 100 settled positions it needs |
-| Positions recorded | 20, in 20 separate events (17 settled, 3 unresolved) |
-| Settled positions that won | **2 of 17** (11.8%), at an average entry ask of 0.245 |
-| Return at the best ask, one contract each, before fees | **−51.9%** (95% range: −100.0% to 22.9%) |
+| Verdict | **Pending:** 20 of the 100 settled positions it needs |
+| Positions recorded | 29, in 28 separate events (20 settled, 8 unresolved, 1 void) |
+| Settled positions that won | **2 of 20** (10.0%), at an average entry ask of 0.242 |
+| Return at the best ask, one contract each, before fees | **−58.7%** (95% range: −100.0% to 5.3%) |
 
-So far this points against the historical finding. Historically, Group A contracts won 33.3% of the time; if that were the true rate, 2 or fewer wins in 17 independent positions would happen with probability 0.044. It is still provisional: the sample is small, the range is wide, and 10 of the 20 positions are election markets entered in one run on 2026-10-28, whose outcomes are related. The numbers will change as more positions settle.
+So far this points against the historical finding. Historically, Group A contracts won 33.3% of the time; if that were the true rate, 2 or fewer wins in 20 independent positions would happen with probability 0.018. It is still provisional: the sample is small, the range is wide, and 12 of the 29 positions are election markets entered in three runs, whose outcomes are related. Nine of the 29 are single sports matches, which settled a median of 1.6 hours after entry, because a match's scheduled end is set days after it is played; the other positions were held about a week. The numbers will change as more positions settle.
 
 ## How it works
 
@@ -213,6 +213,7 @@ data/raw/           cached API responses (git-ignored)
 
 - Only markets with at least $1M volume, ending from July 2020 onward. Markets that closed before 2023 have no price history in Polymarket's API.
 - Markets within the same event (for example many candidates in one election) are related, so the true uncertainty is somewhat wider than the confidence bars show.
+- Many snapshot prices were already near-certain (99% or more, or 1% or less): across all markets, 3,211 of 10,765 one day before close, 2,169 of 6,662 at 7 days and 1,310 of 3,515 at 30 days. A near-certain price that turns out right adds almost nothing to the Brier score, so they make it look better than it is on markets that were still uncertain: without them it is 0.206 instead of 0.145 at 1 day, 0.187 instead of 0.127 at 7 days and 0.141 instead of 0.089 at 30 days. The stored data can't tell how many were near-certain because the result was already known (a market that stayed open after its event was decided) and how many were simply easy calls from the start.
 - "Happened" refers to the first listed outcome of each market (for example "Yes").
 - Prices are not trades: a real trader would also pay the bid–ask spread and fees.
 - Polymarket leaves most markets without a category. The long-shot study splits single games and matches from all other markets with a rule based on question wording ([`docs/group_a_deep_dive.md`](docs/group_a_deep_dive.md)), but the calibration results are not split by topic yet, and there is no finer split such as politics vs crypto.
