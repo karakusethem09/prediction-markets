@@ -9,13 +9,15 @@ from pathlib import Path
 
 import pandas as pd
 
-from extract import polymarket
-from extract.polymarket import PRICES_DIR, load_markets
+from extract import kalshi, polymarket
+from extract.polymarket import MIN_VOLUME, PRICES_DIR, load_markets
 from transform.schemas import UTC_TIME, markets_schema, prices_schema
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 POLYMARKET_MARKETS_DIR = PROJECT_ROOT / "data" / "raw" / "polymarket" / "markets"
+KALSHI_MARKETS_DIR = PROJECT_ROOT / "data" / "raw" / "kalshi" / "markets"
 MIN_OPEN_DURATION = pd.Timedelta(days=1)  # shorter markets are easy to manipulate and have no 1-day horizon
+KALSHI_OUTCOMES = {"yes": 1, "no": 0}  # any other result ("scalar", "") is not a clear yes or no
 
 
 def to_utc(times, **kwargs):
@@ -97,17 +99,106 @@ def normalize_polymarket_prices(markets, prices_dir=PRICES_DIR):
     return prices[["market_id", "time", "price", "fidelity"]]
 
 
+def kalshi_candle(candle):
+    """One Kalshi candle as (end time, last trade price).
+
+    The two tiers name the price differently: close in the historical tier, close_dollars in the
+    live tier. A period without a trade has no price (null in the historical tier, left out in the
+    live tier): both come back as None.
+    """
+    price = candle.get("price") or {}
+    close = price["close"] if "close" in price else price.get("close_dollars")
+    return candle["end_period_ts"], None if close is None else float(close)
+
+
+def kalshi_volume_usd(market):
+    """Dollars traded, from the number of contracts traded (Kalshi publishes no dollar volume).
+
+    Every Kalshi contract trade moves $1 in total across the YES and NO sides (a YES share at p
+    and a NO share at 1 - p), while Polymarket's dollar volume counts what one side paid for the
+    share traded, which averages about half a dollar per share. Half a dollar per contract treats
+    YES and NO alike and never depends on the result. (Valuing contracts at the YES price instead
+    would favour markets whose price rose, which are mostly markets that settled yes.)
+    """
+    return kalshi.DOLLARS_PER_CONTRACT * float(market.get("volume_fp") or 0)
+
+
+def kalshi_question(market, events_dir):
+    """The market's title or, if it has none, its event's title followed by the name of the outcome."""
+    if market.get("title"):
+        return market["title"]
+    event_file = events_dir / f"{market['event_ticker']}.json"  # saved by the extractor for untitled markets
+    event_title = json.loads(event_file.read_text())["event"]["title"] if event_file.exists() else ""
+    return f"{event_title} {market.get('yes_sub_title') or ''}".strip()
+
+
+def normalize_kalshi_markets(raw_markets, events_dir=kalshi.EVENTS_DIR, min_volume=MIN_VOLUME):
+    """Build the standard markets table from raw Kalshi markets, keeping only clear yes/no results
+    with at least min_volume dollars traded (the same $1M bar as Polymarket's)."""
+    rows = []
+    for market in raw_markets:
+        outcome = KALSHI_OUTCOMES.get(market.get("result"))
+        volume_usd = kalshi_volume_usd(market)
+        if market.get("market_type") != "binary" or outcome is None or volume_usd < min_volume:
+            continue
+        rows.append({
+            "market_id": f"kalshi:{market['ticker']}",
+            "platform": "kalshi",
+            "event_id": f"kalshi:{market['event_ticker']}",
+            "question": kalshi_question(market, events_dir),
+            "category": market.get("category"),  # the series' category, added by kalshi.load_markets
+            "open_time": market["open_time"],
+            # When trading stopped, which is earlier than planned for a market that closed early
+            "close_time": market["close_time"],
+            "outcome": outcome,
+            "volume_usd": volume_usd,
+        })
+
+    # Named columns, so an empty list still gives a table with the standard columns
+    markets = pd.DataFrame(rows, columns=list(markets_schema.columns))
+    text_columns = ["market_id", "platform", "event_id", "question", "category"]
+    markets[text_columns] = markets[text_columns].astype("str")
+    markets["open_time"] = to_utc(markets["open_time"], format="ISO8601")
+    markets["close_time"] = to_utc(markets["close_time"], format="ISO8601")
+    markets["outcome"] = markets["outcome"].astype(int)
+    markets["volume_usd"] = markets["volume_usd"].astype(float)
+    return markets
+
+
+def normalize_kalshi_prices(markets, prices_dir=kalshi.PRICES_DIR):
+    """Build the standard prices table (daily + hourly) for the markets in a normalized table.
+
+    Each candle gives its last trade price, timed at the candle's end, so a snapshot can only use
+    trades made at or before its target time. A candle without a trade is skipped, not filled in
+    with an earlier price, so the snapshot rule's 1-day staleness limit still applies.
+    """
+    rows = []
+    for market_id in markets["market_id"]:
+        ticker = market_id.removeprefix("kalshi:")
+        for fidelity in ["daily", "hourly"]:
+            price_file = prices_dir / fidelity / f"{ticker}.json"
+            if not price_file.exists():  # e.g. a download that failed: retried on the next run
+                continue
+            for candle in json.loads(price_file.read_text())["candlesticks"]:
+                end_ts, close = kalshi_candle(candle)
+                if close is not None:
+                    rows.append((market_id, end_ts, close, fidelity))
+
+    prices = pd.DataFrame(rows, columns=["market_id", "t", "price", "fidelity"])
+    prices["time"] = to_utc(prices["t"].astype("int64"), unit="s")
+    prices["price"] = prices["price"].astype(float).clip(0, 1)
+    prices[["market_id", "fidelity"]] = prices[["market_id", "fidelity"]].astype("str")
+    return prices[["market_id", "time", "price", "fidelity"]]
+
+
 def drop_short_markets(markets, min_duration=MIN_OPEN_DURATION):
     """Remove markets that were open for less than min_duration."""
     open_for = markets["close_time"] - markets["open_time"]
     return markets[open_for >= min_duration].reset_index(drop=True)
 
 
-def build_normalized_tables(verbose=False):
-    """Normalize every platform's latest raw data and return validated (markets, prices) tables.
-
-    Later steps call this, so they never need to know which platforms exist.
-    """
+def build_polymarket_tables(verbose=False):
+    """Polymarket's (markets, prices) tables from its latest raw download, not validated yet."""
     latest = sorted(d for d in POLYMARKET_MARKETS_DIR.iterdir() if d.is_dir())[-1]
     raw_markets = load_markets(latest)
     markets = normalize_polymarket_markets(raw_markets)
@@ -122,6 +213,44 @@ def build_normalized_tables(verbose=False):
         print(f"Price rows:                 {len(prices):,} "
               f"({prices['market_id'].nunique()} markets have prices)")
 
+    return markets, prices
+
+
+def build_kalshi_tables(verbose=False):
+    """Kalshi's (markets, prices) tables from its latest market listing and the saved candles, not validated yet."""
+    latest = sorted(d for d in KALSHI_MARKETS_DIR.iterdir() if d.is_dir())[-1]
+    raw_markets = kalshi.load_markets(latest)
+    # The folders are read now, not when this module was imported, so tests can point them elsewhere
+    markets = normalize_kalshi_markets(raw_markets, events_dir=kalshi.EVENTS_DIR)
+    big_enough_count = len(markets)
+    markets = drop_short_markets(markets)
+    prices = normalize_kalshi_prices(markets, prices_dir=kalshi.PRICES_DIR)
+
+    if verbose:
+        if not (latest / kalshi.COMPLETE_FILE).exists():
+            print(f"Warning: the Kalshi listing in {latest.name} hasn't finished; rerun python -m extract.kalshi")
+        # The extractor already kept only yes/no markets open at least a day with enough contracts
+        print(f"Kalshi candidate markets ({latest.name}): {len(raw_markets)}")
+        print(f"With at least ${MIN_VOLUME:,} traded: {big_enough_count}")
+        print(f"Open at least 1 day:        {len(markets)}")
+        print(f"Price rows:                 {len(prices):,} "
+              f"({prices['market_id'].nunique()} markets have prices)")
+
+    return markets, prices
+
+
+PLATFORM_TABLES = {"polymarket": build_polymarket_tables, "kalshi": build_kalshi_tables}
+
+
+def build_normalized_tables(verbose=False, platforms=("polymarket",)):
+    """Normalize the given platforms' latest raw data and return validated (markets, prices) tables.
+
+    Later steps call this, so they never need to know which platforms exist. Only Polymarket by
+    default; platforms=("polymarket", "kalshi") builds both into the same two tables.
+    """
+    tables = [PLATFORM_TABLES[platform](verbose) for platform in platforms]
+    markets = pd.concat([markets for markets, _ in tables], ignore_index=True)
+    prices = pd.concat([prices for _, prices in tables], ignore_index=True)
     return markets_schema.validate(markets), prices_schema.validate(prices)
 
 

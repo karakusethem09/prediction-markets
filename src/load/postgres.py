@@ -129,9 +129,15 @@ if __name__ == "__main__":
         "--skip-prices", action="store_true",
         help="load only markets and snapshots (the online database doesn't keep the 3M price rows)",
     )
+    parser.add_argument(
+        "--platform", choices=["polymarket", "kalshi", "all"], default="polymarket",
+        help="whose downloaded data to load (default: polymarket); rows of other platforms already "
+             "in the database are kept",
+    )
     args = parser.parse_args()
 
-    markets, prices = build_normalized_tables(verbose=True)
+    platforms = ["polymarket", "kalshi"] if args.platform == "all" else [args.platform]
+    markets, prices = build_normalized_tables(verbose=True, platforms=platforms)
     # markets and prices come back validated; check the snapshots too before anything is loaded
     snapshots = snapshots_schema.validate(take_snapshots(markets, prices))
 
