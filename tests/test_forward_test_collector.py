@@ -24,16 +24,18 @@ def raw_market(market_id="1", **fields):
 
 @pytest.fixture
 def fake_api(monkeypatch, tmp_path):
-    """Canned responses by URL for GET and POST, raw files kept in tmp_path."""
+    """Canned responses by URL for GET and POST, raw files kept in tmp_path. A list gives one answer per
+    call, in order; an exception (alone or in a list) is raised instead of answered."""
     monkeypatch.setattr(collector, "RAW_DIR", tmp_path)
     responses, calls = {}, []
 
     def answer(url, payload):
         calls.append((url, payload))
         response = responses[url]
+        response = response.pop(0) if isinstance(response, list) else response
         if isinstance(response, Exception):
             raise response
-        return response.pop(0) if isinstance(response, list) else response
+        return response
 
     monkeypatch.setattr(collector, "get_with_retry", answer)
     monkeypatch.setattr(collector, "post_with_retry", answer)
@@ -92,6 +94,28 @@ def test_a_token_missing_from_the_batch_becomes_an_explicit_error(fake_api):
     responses[collector.BOOK_URL] = error
     book = collector.order_books(["tok-x"], collector.Evidence(RUN, keep_files=False))["tok-x"]
     assert book["error"] == "no order book (404)"
+
+
+def test_a_batch_that_fails_for_good_is_asked_for_token_by_token_and_only_unread_books_are_left_out(
+        fake_api, monkeypatch):
+    import requests
+    responses, calls = fake_api
+    monkeypatch.setattr(collector, "BOOKS_PER_REQUEST", 3)
+    gave_up = RuntimeError("Gave up on https://clob.polymarket.com/book after 5 attempts")
+    level = {"bids": [{"price": "0.22", "size": "30"}], "asks": [{"price": "0.25", "size": "10"}]}
+    # The first batch gets no answer after every retry; the second one is read as usual
+    responses[collector.BOOKS_URL] = [RuntimeError("Gave up on https://clob.polymarket.com/books after 5 attempts"),
+                                      [{"asset_id": "tok-c", **level}]]
+    # One by one, the first batch's tokens: a book, no book at all (404), and no answer again
+    responses[collector.BOOK_URL] = [{"asset_id": "tok-a", **level},
+                                     requests.HTTPError(response=type("R", (), {"status_code": 404})()), gave_up]
+
+    books = collector.order_books(["tok-a", "tok-x", "tok-down", "tok-c"], collector.Evidence(RUN, keep_files=False))
+
+    assert sorted(books) == ["tok-a", "tok-c", "tok-x"]  # tok-down is left out: its market waits for the next run
+    assert books["tok-a"]["asks"] == [(0.25, 10.0)] and books["tok-c"]["error"] is None
+    assert books["tok-x"]["error"] == "no order book (404)"  # unchanged: an explicit error, recorded as invalid
+    assert [payload["token_id"] for url, payload in calls if url == collector.BOOK_URL] == ["tok-a", "tok-x", "tok-down"]
 
 
 TIMING = {"requested_at": RUN, "received_at": RUN}

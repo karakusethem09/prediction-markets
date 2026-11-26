@@ -122,9 +122,11 @@ def read_state(database_url, dry_run, now):
 
 
 def collect(state, now, run_id, evidence, experiments, limit, pilot_min_volume=PILOT_MIN_VOLUME):
-    """Everything one run would save. Returns (entries, settlements, observations, missed, unreachable):
-    unreachable counts the recorded markets whose result couldn't be read this run (they stay open)."""
-    entries, observations, missed = [], [], 0
+    """Everything one run would save. Returns (entries, settlements, observations, missed, unreachable, unread):
+    unreachable counts the recorded markets whose result couldn't be read this run (they stay open); unread
+    counts, per experiment, the markets whose order book couldn't be read this run. Those get no entry and no
+    observation, as if the run had failed for them alone, so the next run tries them again."""
+    entries, observations, missed, unread = [], [], 0, dict.fromkeys(EXPERIMENTS, 0)
 
     if "group_a_7day" in experiments:
         to_enter = []
@@ -145,6 +147,9 @@ def collect(state, now, run_id, evidence, experiments, limit, pilot_min_volume=P
         books = collector.order_books([c["token_id"] for c in to_enter], evidence)
         cache = {}
         for candidate in to_enter:
+            if candidate["token_id"] not in books:  # not read this run: left unrecorded, so the next run tries again
+                unread["group_a_7day"] += 1
+                continue
             tags = collector.event_tags(candidate["event_id"], evidence, cache) if candidate["event_id"] else []
             candidate.update(event_tags=tags,
                              classification=classify_event(tags, candidate["event_title"]) or "not_election")
@@ -155,7 +160,9 @@ def collect(state, now, run_id, evidence, experiments, limit, pilot_min_volume=P
     if "election_2026_pilot" in experiments:
         markets = collector.pilot_markets(collector.election_events(evidence), pilot_min_volume, evidence)[:limit]
         books = collector.order_books([m["token_id"] for m in markets], evidence)
-        observations += [observation_row("election_2026_pilot", run_id, now, m, books[m["token_id"]]) for m in markets]
+        read = [m for m in markets if m["token_id"] in books]  # the others are simply observed at the next run
+        unread["election_2026_pilot"] = len(markets) - len(read)
+        observations += [observation_row("election_2026_pilot", run_id, now, m, books[m["token_id"]]) for m in read]
 
     settlements, unreachable = [], 0
     if "group_a_7day" in experiments:
@@ -170,7 +177,7 @@ def collect(state, now, run_id, evidence, experiments, limit, pilot_min_volume=P
             status, outcome = settlement(result["closed"], result["final"], result["outcome"])
             if status != "open":
                 settlements.append((market_id, status, outcome, result["final_volume"]))
-    return entries, settlements, observations, missed, unreachable
+    return entries, settlements, observations, missed, unreachable, unread
 
 
 def run_collection(database_url=DATABASE_URL, now=None, dry_run=False, limit=None, experiments=tuple(EXPERIMENTS),
@@ -180,9 +187,9 @@ def run_collection(database_url=DATABASE_URL, now=None, dry_run=False, limit=Non
         now = now or collector.utc_now()
         state = read_state(database_url, dry_run, now)
         evidence = collector.Evidence(now, keep_files=False)
-        entries, settlements, observations, missed, unreachable = collect(state, now, None, evidence, experiments,
-                                                                          limit, pilot_min_volume)
-        result = summarize(entries, settlements, observations, missed, len(evidence.bodies), unreachable)
+        entries, settlements, observations, missed, unreachable, unread = collect(state, now, None, evidence,
+                                                                                  experiments, limit, pilot_min_volume)
+        result = summarize(entries, settlements, observations, missed, len(evidence.bodies), unreachable, unread)
         print("DRY RUN, nothing saved:", result)
         return {**result, "observation_rows": observations, "entry_rows": entries}
 
@@ -194,15 +201,15 @@ def run_collection(database_url=DATABASE_URL, now=None, dry_run=False, limit=Non
         try:
             state = read_state(database_url, dry_run, now)
             evidence = collector.Evidence(now)
-            entries, settlements, observations, missed, unreachable = collect(state, now, run_id, evidence,
-                                                                              experiments, limit, pilot_min_volume)
+            entries, settlements, observations, missed, unreachable, unread = collect(
+                state, now, run_id, evidence, experiments, limit, pilot_min_volume)
             with connect(database_url) as conn:  # one transaction: all of this run's changes, or none
                 save(conn, entries, settlements, observations, list(evidence.bodies.values()))
             verify_saved(database_url, run_id, observations)
         except Exception as error:
             finish_run(log_conn, run_id, "failed", error=f"{type(error).__name__}: {error}")
             raise
-        result = summarize(entries, settlements, observations, missed, len(evidence.bodies), unreachable)
+        result = summarize(entries, settlements, observations, missed, len(evidence.bodies), unreachable, unread)
         finish_run(log_conn, run_id, "success", entered=result["entered"], missed=missed,
                    settled=len(settlements), observed=len(observations), invalid=result["invalid_books"])
     print(f"Run {run_id}:", result)
@@ -224,7 +231,7 @@ def verify_saved(database_url, run_id, observations):
                                f"({with_book} with books), found {found}")
 
 
-def summarize(entries, settlements, observations, missed, raw_bodies, unreachable=0):
+def summarize(entries, settlements, observations, missed, raw_bodies, unreachable=0, unread=None):
     return {
         "entered": sum(1 for e in entries if e["status"] == "open"),
         "entered_group_a": sum(1 for e in entries if e["status"] == "open" and e["in_group_a"]),
@@ -232,6 +239,8 @@ def summarize(entries, settlements, observations, missed, raw_bodies, unreachabl
         "missed": missed,
         "settled": len(settlements),
         "results_not_read": unreachable,  # recorded markets left open because their result couldn't be read
+        # markets left unrecorded this run because their order book couldn't be read (tried again next run)
+        "books_not_read": unread or dict.fromkeys(EXPERIMENTS, 0),
         "observations": {x: sum(1 for o in observations if o["experiment"] == x) for x in EXPERIMENTS},
         "invalid_books": sum(1 for o in observations if not o["book_valid"]),
         "raw_bodies": raw_bodies,

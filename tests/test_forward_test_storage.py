@@ -9,6 +9,7 @@ import requests
 
 import forward_test.__main__ as lab
 from analysis import forward_test_results as ftr
+from forward_test.collector import order_books as real_order_books  # fake_collector replaces it
 from forward_test.storage import SchemaNotReady, health, load_entries, migrate, save
 
 NOW = pd.Timestamp("2026-10-28 10:00", tz="UTC")
@@ -208,17 +209,57 @@ def test_a_failed_run_is_logged_and_saves_nothing(lab_db, fake_collector, monkey
     fake_collector["asks"] = {"tok-a": 0.25}
     lab.run_collection(lab_db, now=NOW)
 
-    def broken(tokens, evidence):
+    def broken(evidence):
         raise RuntimeError("API down")
 
-    # Order books that can't be read still stop the run: entering markets without them would use up their one entry
-    monkeypatch.setattr(lab.collector, "order_books", broken)
+    # A request that fails for good outside the per-market steps stops the run: here the pilot's event list,
+    # read after b's entry was put together. Nothing of the run is saved, b included
+    monkeypatch.setattr(lab.collector, "election_events", broken)
     fake_collector["near"] = [candidate("b", 6.9)]
     fake_collector["asks"]["tok-b"] = 0.25
     with pytest.raises(RuntimeError):
         lab.run_collection(lab_db, now=NOW)
     assert query(lab_db, "SELECT status, error FROM forward_test_runs ORDER BY run_id")[-1] == ("failed", "RuntimeError: API down")
     assert query(lab_db, "SELECT count(*) FROM forward_test_entries WHERE market_id = 'b'") == [(0,)]
+
+
+def test_a_market_whose_order_book_cant_be_read_is_left_unrecorded_and_entered_at_the_next_run(
+        lab_db, fake_collector, monkeypatch, capsys):
+    fake_collector["near"] = [candidate("a", 6.9), candidate("down", 6.9), candidate("x", 6.9)]
+    fake_collector["pilot"] = [candidate("p", 20), candidate("p-down", 20)]
+    unreachable = {"tok-down", "tok-p-down"}
+
+    def get(url, params):  # one order book: the real collector code runs, only HTTP is faked
+        token = params["token_id"]
+        if token in unreachable:
+            raise RuntimeError(f"Gave up on {url} after 5 attempts")
+        if token == "tok-x":
+            raise requests.HTTPError(response=type("R", (), {"status_code": 404})())
+        return {"asset_id": token, "bids": [{"price": "0.23", "size": "100"}], "asks": [{"price": "0.25", "size": "1000"}]}
+
+    def post(url, body):  # every batch request gets no answer after every retry
+        raise RuntimeError(f"Gave up on {url} after 5 attempts")
+
+    monkeypatch.setattr(lab.collector, "order_books", real_order_books)
+    monkeypatch.setattr(lab.collector, "get_with_retry", get)
+    monkeypatch.setattr(lab.collector, "post_with_retry", post)
+
+    result = lab.run_collection(lab_db, now=NOW)
+
+    assert (result["entered"], result["invalid_entries"]) == (1, 1)  # x has no book (404): invalid, as before
+    assert result["books_not_read"] == {"group_a_7day": 1, "election_2026_pilot": 1}
+    assert "'books_not_read': {'group_a_7day': 1, 'election_2026_pilot': 1}" in capsys.readouterr().out
+    assert query(lab_db, "SELECT status FROM forward_test_runs") == [("success",)]  # the read-back check agreed
+    assert dict(query(lab_db, "SELECT market_id, status FROM forward_test_entries")) == {"a": "open", "x": "invalid"}
+    observed = query(lab_db, "SELECT experiment, market_id FROM forward_test_observations ORDER BY 1, 2")
+    assert observed == [("election_2026_pilot", "p"), ("group_a_7day", "a"), ("group_a_7day", "x")]
+
+    unreachable.clear()  # 12 hours later, still within the first day after "down"'s 7-day mark
+    again = lab.run_collection(lab_db, now=NOW + timedelta(hours=12), experiments=["group_a_7day"])
+
+    assert (again["entered"], again["books_not_read"]["group_a_7day"]) == (1, 0)
+    assert dict(query(lab_db, "SELECT market_id, status FROM forward_test_entries")) == {
+        "a": "open", "down": "open", "x": "invalid"}
 
 
 @pytest.mark.parametrize("error", [RuntimeError("Gave up after 5 attempts"),

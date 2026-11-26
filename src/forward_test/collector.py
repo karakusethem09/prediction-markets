@@ -221,25 +221,39 @@ def parse_book(book):
 
 def order_books(token_ids, evidence):
     """{token_id: book} for many tokens: batches of BOOKS_PER_REQUEST, then one request per token the
-    batch didn't return, so a missing book becomes an explicit error instead of a silent gap."""
+    batch didn't return, so a missing book becomes an explicit error instead of a silent gap.
+
+    A batch request that fails for good (no answer after every retry) doesn't stop the run: its tokens
+    are asked for one by one. A token whose own request fails for good too is left out of the result,
+    so the caller can leave its market unrecorded and try it again at the next run."""
     books = {}
     for start in range(0, len(token_ids), BOOKS_PER_REQUEST):
         batch = token_ids[start:start + BOOKS_PER_REQUEST]
-        found, timing = timed(lambda: post_with_retry(BOOKS_URL, [{"token_id": t} for t in batch]))
+        try:
+            found, timing = timed(lambda: post_with_retry(BOOKS_URL, [{"token_id": t} for t in batch]))
+        except RuntimeError as error:
+            print(f"  {len(batch)} order books not read in one request ({error}): asking for each one")
+            continue
         for book in found:
             books[book["asset_id"]] = {**parse_book(book), **timing, "sha256": archive_book(book, evidence), "error": None}
     for token in [t for t in token_ids if t not in books]:
-        books[token] = order_book(token, evidence)
+        book = order_book(token, evidence)
+        if book is not None:
+            books[token] = book
     return books
 
 
 def order_book(token_id, evidence):
-    """One token's order book; {"error": ...} if the exchange has none."""
+    """One token's order book; {"error": ...} if the exchange has none (4xx); None if it didn't answer
+    after every retry, a passing failure that says nothing about the book."""
     try:
         book, timing = timed(lambda: get_with_retry(BOOK_URL, {"token_id": token_id}))
     except requests.HTTPError as error:
         return {"error": f"no order book ({error.response.status_code if error.response is not None else 'HTTP error'})",
                 "requested_at": None, "received_at": None, "sha256": None}
+    except RuntimeError as error:
+        print(f"  order book of token {token_id} not read this run: {error}")
+        return None
     return {**parse_book(book), **timing, "sha256": archive_book(book, evidence), "error": None}
 
 

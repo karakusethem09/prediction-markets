@@ -7,7 +7,7 @@ The rules are in [`forward_test_spec.md`](forward_test_spec.md). This page is th
 1. Logs the run in `forward_test_runs` as *running*.
 2. Lists open markets with at least $100,000 traded whose scheduled end is within 7 days.
 3. For each market not recorded yet:
-   - **enter** it if it crossed its 7-day mark within the last day: read its order book and record the best bid/ask, the size at the best ask, the midpoint, and the average price to buy $100 and $1,000 worth;
+   - **enter** it if it crossed its 7-day mark within the last day: read its order book and record the best bid/ask, the size at the best ask, the midpoint, and the average price to buy $100 and $1,000 worth. If the order book can't be read (no answer after every retry, even when asked for on its own), the market is left **unrecorded** this run, as if the run had failed for it alone, and the next run tries again; the run's summary counts such markets (`books_not_read`). A market whose book couldn't be read at the last run of its first day is not entered later, and not labelled missed either, because a run did happen then;
    - mark it **missed** if it crossed the mark more than a day ago while the test was running;
    - **skip** it if it never had a 7-day mark during the test (it opened later, or the mark came before the test started).
 4. Checks every *open* entry: once its market has closed with a final result, marks it **settled** (YES/NO) or **void** (no clear result).
