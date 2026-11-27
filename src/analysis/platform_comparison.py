@@ -1001,8 +1001,9 @@ def build_report(results, generated_at):
         "# Polymarket and Kalshi: calibration measured the same way",
         f"*Generated {generated_at:%Y-%m-%d %H:%M} UTC by `src/analysis/platform_comparison.py` from the local database "
         "(read-only). Every number below is computed from the stored snapshots and results; none is typed by hand. "
-        f"95% intervals come from resampling whole events ({N_BOOT:,} resamples), because markets in one event share "
-        "an outcome. The tables behind the report are in `docs/data/platform_comparison/`.*",
+        f"95% intervals come from resampling whole events ({N_BOOT:,} resamples), because markets in one event depend "
+        "on the same underlying event, so their results are related. The tables behind the report are in "
+        "`docs/data/platform_comparison/`.*",
         "## Summary\n\n" + "\n".join(f"- {p}" for p in summary_points(results)),
 
         "## 1. The two samples\n\nEvery resolved market in the database with at least $1M traded and open at least a day "

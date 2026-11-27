@@ -1,6 +1,6 @@
 # Polymarket and Kalshi: calibration measured the same way
 
-*Generated 2026-11-27 20:24 UTC by `src/analysis/platform_comparison.py` from the local database (read-only). Every number below is computed from the stored snapshots and results; none is typed by hand. 95% intervals come from resampling whole events (1,000 resamples), because markets in one event share an outcome. The tables behind the report are in `docs/data/platform_comparison/`.*
+*Generated 2026-11-27 21:13 UTC by `src/analysis/platform_comparison.py` from the local database (read-only). Every number below is computed from the stored snapshots and results; none is typed by hand. 95% intervals come from resampling whole events (1,000 resamples), because markets in one event depend on the same underlying event, so their results are related. The tables behind the report are in `docs/data/platform_comparison/`.*
 
 ## Summary
 
