@@ -1,0 +1,201 @@
+sample,market_id,platform,question,hand_group
+random: 40 per platform,poly:5353447,polymarket,Florida State vs. Miami (FL),single_game
+random: 40 per platform,poly:512459,polymarket,Will Kari Lake win Arizona Senate election by 1-2%?,not_sports
+random: 40 per platform,poly:1652672,polymarket,Will Crude Oil (CL) hit (HIGH) $115 by end of June?,not_sports
+random: 40 per platform,poly:997078,polymarket,U.S. Government Funding Lapse on January 31?,not_sports
+random: 40 per platform,poly:2250037,polymarket,Counter-Strike: FURIA vs Team Falcons (BO3) - PGL Astana Playoffs,single_game
+random: 40 per platform,poly:508620,polymarket,Will Crystal Palace be relegated?,other_sports
+random: 40 per platform,poly:522640,polymarket,Yoon reinstated as President before July?,not_sports
+random: 40 per platform,poly:2707944,polymarket,Spread: France (-2.5),single_game
+random: 40 per platform,poly:508311,polymarket,Will Elon tweet 200-224 times?,not_sports
+random: 40 per platform,poly:525402,polymarket,Will the Philadelphia Phillies win the 2025 World Series?,other_sports
+random: 40 per platform,poly:2144478,polymarket,Will Millwall FC win on 2026-05-11?,single_game
+random: 40 per platform,poly:1193590,polymarket,Will Sport Lisboa e Benfica win on 2026-01-28?,single_game
+random: 40 per platform,poly:1116911,polymarket,Spread: Eagles (-6.5),single_game
+random: 40 per platform,poly:842033,polymarket,Will Serbia win Eurovision 2026?,not_sports
+random: 40 per platform,poly:1704249,polymarket,Cavaliers vs. Jazz,single_game
+random: 40 per platform,poly:1082796,polymarket,"Will Bitcoin dip to $80,000 in January?",not_sports
+random: 40 per platform,poly:1897044,polymarket,Will United States vs. Paraguay end in a draw?,single_game
+random: 40 per platform,poly:637300,polymarket,Brewers vs. Dodgers,single_game
+random: 40 per platform,poly:1897397,polymarket,Will Egypt win on 2026-06-26?,single_game
+random: 40 per platform,poly:2292406,polymarket,Pittsburgh Pirates vs. Toronto Blue Jays,single_game
+random: 40 per platform,poly:648030,polymarket,Senators vs. Ducks,single_game
+random: 40 per platform,poly:919797,polymarket,Raptors vs. Bucks,single_game
+random: 40 per platform,poly:552347,polymarket,"Bitcoin above $103,000 on June 20?",not_sports
+random: 40 per platform,poly:1897080,polymarket,Will IR Iran vs. New Zealand end in a draw?,single_game
+random: 40 per platform,poly:2673624,polymarket,Will Alphabet be the largest company in the world by market cap on July 31?,not_sports
+random: 40 per platform,poly:2069640,polymarket,Will Lamine Yamal be the top goalscorer at the 2026 FIFA World Cup?,other_sports
+random: 40 per platform,poly:508804,polymarket,Will the Cleveland Cavaliers win the Eastern Conference?,other_sports
+random: 40 per platform,poly:1931116,polymarket,Will LeBron James play for the Minnesota Timberwolves in 2026-27?,other_sports
+random: 40 per platform,poly:1249378,polymarket,Hornets vs. Mavericks,single_game
+random: 40 per platform,poly:2339593,polymarket,Atlanta Braves vs. Cincinnati Reds,single_game
+random: 40 per platform,poly:1885996,polymarket,Will Aston Villa FC win on 2026-04-19?,single_game
+random: 40 per platform,poly:515879,polymarket,Will the AfD win over 30% of the vote in the German election?,not_sports
+random: 40 per platform,poly:526235,polymarket,Will Solana hit $190 in March?,not_sports
+random: 40 per platform,poly:560550,polymarket,MSI Playoffs: Bilibili Gaming vs. FlyQuest,single_game
+random: 40 per platform,poly:2795967,polymarket,Wimbledon WTA: Jasmine Paolini vs Alexandra Eala,single_game
+random: 40 per platform,poly:2942026,polymarket,Spain to score first vs. Argentina?,single_game
+random: 40 per platform,poly:642593,polymarket,Utah vs. Ducks,single_game
+random: 40 per platform,poly:545879,polymarket,Will Putin meet with Zelenskyy in 2025?,not_sports
+random: 40 per platform,poly:1743561,polymarket,Will Denmark win on 2026-03-31?,single_game
+random: 40 per platform,poly:525414,polymarket,Will the Colorado Rockies win the 2025 World Series?,other_sports
+random: 40 per platform,kalshi:KXATPMATCH-26AUG14MARZHE-ZHE,kalshi,Will Michael Zheng win the Marozsan vs Zheng: Round Of 128 match?,single_game
+random: 40 per platform,kalshi:KXWC1HBTTS-26JUL14FRAESP-BTTS,kalshi,Will both teams score in the 1st Half?,single_game
+random: 40 per platform,kalshi:KXATPMATCH-26AUG25COLHIJ-HIJ,kalshi,Rinky Hijikata wins,single_game
+random: 40 per platform,kalshi:KXMLBNL-26-MIL,kalshi,Will Milwaukee win the 2026 Pro Baseball National League Championship?,other_sports
+random: 40 per platform,kalshi:KXNCAAFGAME-26OCT30KENTSAC-KENT,kalshi,Kent St. wins,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26FEB28LALGSW-LAL,kalshi,Los Angeles L at Golden State Winner?,single_game
+random: 40 per platform,kalshi:KXATPMATCH-26SEP04SHESHA-SHA,kalshi,Denis Shapovalov wins,single_game
+random: 40 per platform,kalshi:KXMLBGAME-26JUN111840LADPIT-LAD,kalshi,Los Angeles D vs Pittsburgh Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-25NOV12ORLNYK-NYK,kalshi,Orlando vs New York K Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26JAN13DENNOP-NOP,kalshi,Denver at New Orleans Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26MAR12CHILAL-CHI,kalshi,Chicago at Los Angeles L Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26JAN19INDPHI-IND,kalshi,Indiana at Philadelphia Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26MAR12BOSOKC-BOS,kalshi,Boston at Oklahoma City Winner?,single_game
+random: 40 per platform,kalshi:KXWCSPREAD-26JUN19USAAUS-USA3,kalshi,USA wins by more than 2.5 goals?,single_game
+random: 40 per platform,kalshi:KXNCAAWBGAME-26APR03TEXUCLA-TEX,kalshi,Texas at UCLA Winner?,single_game
+random: 40 per platform,kalshi:KXMLBGAME-26SEP151910BALNYM-BAL,kalshi,Baltimore wins,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26APR10MINHOU-MIN,kalshi,Minnesota at Houston Winner?,single_game
+random: 40 per platform,kalshi:KXMLBGAME-26SEP142140MIAAZ-MIA,kalshi,Miami wins,single_game
+random: 40 per platform,kalshi:KXNCAAFGAME-25NOV22BYUCIN-BYU,kalshi,BYU at Cincinnati Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26MAR25BKNGSW-BKN,kalshi,Brooklyn at Golden State Winner?,single_game
+random: 40 per platform,kalshi:KXATPMATCH-26AUG30SWEMOU-MOU,kalshi,Corentin Moutet wins,single_game
+random: 40 per platform,kalshi:PRESPARTYNC-24-R,kalshi,Will the Republican party win North Carolina in the presidential election?,not_sports
+random: 40 per platform,kalshi:KXPGATOUR-THOC26-ASMA,kalshi,Will Alex Smalley win the The Open Championship?,other_sports
+random: 40 per platform,kalshi:KXNCAAFGAME-26OCT23COLOOKST-COLO,kalshi,Colorado wins,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26NOV25PHXHOU-PHX,kalshi,Phoenix wins,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26APR28PORSAS-POR,kalshi,Game 5: Portland at San Antonio Winner?,single_game
+random: 40 per platform,kalshi:KXBOXING-25SEP13CALVTCRA-TCRA,kalshi,Canelo vs. Crawford Winner?,single_game
+random: 40 per platform,kalshi:KXMLBGAME-26JUN011840DETTB-TB,kalshi,Detroit vs Tampa Bay Winner?,single_game
+random: 40 per platform,kalshi:KXNCAAMBGAME-26FEB07HOUBYU-HOU,kalshi,Houston at BYU Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-25NOV24DETIND-DET,kalshi,Detroit vs Indiana Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-26JAN20PHXPHI-PHX,kalshi,Phoenix at Philadelphia Winner?,single_game
+random: 40 per platform,kalshi:KXNCAAFGAME-26OCT17PSUMICH-PSU,kalshi,Penn St. wins,single_game
+random: 40 per platform,kalshi:KXNHLGAME-26APR30EDMANA-ANA,kalshi,Game 6: Edmonton at Anaheim Winner?,single_game
+random: 40 per platform,kalshi:KXLIUSACOUPLE-26AUG31-ANCAR,kalshi,Will Aniya and Carl win Love Island USA Season 8?,not_sports
+random: 40 per platform,kalshi:KXATPMATCH-26JUL20ROCMAR-ROC,kalshi,Will Henrique Rocha win the Rocha vs Martinez: Round Of 32 match?,single_game
+random: 40 per platform,kalshi:KXWNBAGAME-26AUG04TORGS-TOR,kalshi,Toronto vs Golden State women's Pro Basketball game: Toronto wins?,single_game
+random: 40 per platform,kalshi:KXWCBTTS-26JUN30MEXECU-BTTS,kalshi,Will both teams score?,single_game
+random: 40 per platform,kalshi:KXNCAAMBGAME-26MAR22TENNUVA-UVA,kalshi,Tennessee at Virginia Winner?,single_game
+random: 40 per platform,kalshi:KXNBAGAME-25DEC02OKCGSW-OKC,kalshi,Oklahoma City vs Golden State Winner?,single_game
+random: 40 per platform,kalshi:KXMLBNL-25-LAD,kalshi,Will the Los Angeles D win the Pro Baseball National League Championship?,other_sports
+stratified: 20 per platform and rule group,poly:2036575,polymarket,Will Mike Trout hit the most home runs during the 2026 MLB regular season?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXATPMATCH-26SEP02MERRUB-RUB,kalshi,Andrey Rublev wins,single_game
+stratified: 20 per platform and rule group,kalshi:KXUCLGAME-26FEB18BRUATM-ATM,kalshi,Club Brugge vs Atletico Winner?,single_game
+stratified: 20 per platform and rule group,poly:2847312,polymarket,Erling Haaland: 1+ goals,single_game
+stratified: 20 per platform and rule group,poly:544413,polymarket,Will 'Lilo & Stitch' gross more than $170m opening weekend?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXNCAAMBGAME-26JAN28SFSCU-SF,kalshi,San Francisco at Santa Clara Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXNFLSBMVP-26-JSMITHNJIGBA11,kalshi,Will Jaxon Smith-Njigba win the Pro Football Championship Game MVP?,other_sports
+stratified: 20 per platform and rule group,poly:537541,polymarket,NBA Playoffs: Rockets vs. Warriors (To Advance),other_sports
+stratified: 20 per platform and rule group,kalshi:KXNFLGAME-26JAN04MIANE-MIA,kalshi,Miami at New England Winner?,single_game
+stratified: 20 per platform and rule group,poly:1361034,polymarket,Will Maxx Crosby play for New York Jets next?,other_sports
+stratified: 20 per platform and rule group,poly:517071,polymarket,Will 3 QBs get taken in the first 3 picks of the 2025 NFL Draft?,other_sports
+stratified: 20 per platform and rule group,poly:507401,polymarket,Will Real Betis win La Liga?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-RBH26-VHOV,kalshi,Will Viktor Hovland win the RBC Heritage?,other_sports
+stratified: 20 per platform and rule group,poly:1271567,polymarket,Will Kenneth Walker III win the Super Bowl LX MVP?,other_sports
+stratified: 20 per platform and rule group,poly:1245625,polymarket,Spread: Cavaliers (-12.5),single_game
+stratified: 20 per platform and rule group,kalshi:KXNFLGAME-25SEP08MINCHI-MIN,kalshi,Minnesota vs Chicago Winner?,single_game
+stratified: 20 per platform and rule group,poly:988840,polymarket,Pacers vs. Heat,single_game
+stratified: 20 per platform and rule group,poly:574636,polymarket,Rays vs. Mariners,single_game
+stratified: 20 per platform and rule group,poly:2744060,polymarket,"Will Samuel Alito announce his retirement by September 30, 2026?",not_sports
+stratified: 20 per platform and rule group,poly:799384,polymarket,"Will Bitcoin reach $105,000 by December 31, 2025?",not_sports
+stratified: 20 per platform and rule group,poly:1777746,polymarket,Indian Premier League: Sunrisers Hyderabad vs Lucknow Super Giants,single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-CHSC26-ABHA,kalshi,Will Akshay Bhatia win the Charles Schwab Challenge?,other_sports
+stratified: 20 per platform and rule group,poly:608544,polymarket,Will Mohamed Salah win the 2026 Ballon d'Or?,other_sports
+stratified: 20 per platform and rule group,poly:3482641,polymarket,Steelers vs. Patriots,single_game
+stratified: 20 per platform and rule group,poly:562870,polymarket,Will Bitcoin dip below $100k before 2026?,not_sports
+stratified: 20 per platform and rule group,poly:564195,polymarket,Will the New York Knicks win the NBA Eastern Conference Finals?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-USO26-CSMI,kalshi,Will Cameron Smith win the U.S. Open?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26AUG301340SDTB-TB,kalshi,Tampa Bay wins,single_game
+stratified: 20 per platform and rule group,poly:525361,polymarket,Will Lewis Hamilton be the 2025 Drivers Champion?,other_sports
+stratified: 20 per platform and rule group,poly:1768511,polymarket,Spread: Trail Blazers (-16.5),single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-TOC26-RMCI,kalshi,Will Rory McIlroy win the TOUR Championship?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26JUL101840PHIDET-DET,kalshi,Philadelphia vs Detroit Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXUEFANLGAME-26SEP26ENGESP-ENG,kalshi,England wins,single_game
+stratified: 20 per platform and rule group,poly:533232,polymarket,Will another party win the most seats in Manitoba in the next Canadian Election?,not_sports
+stratified: 20 per platform and rule group,kalshi:SENATENE-26-R,kalshi,Will Republicans win the Senate race in Nebraska?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXNCAAMBGAME-26MAR18PVLEH-PV,kalshi,Prairie View A&M at Lehigh Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-MAST26-MFIT,kalshi,Will Matt Fitzpatrick win the Masters Tournament?,other_sports
+stratified: 20 per platform and rule group,poly:558969,polymarket,Will Algeria win the 2026 FIFA World Cup?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-PGC26-STHE,kalshi,Will Sahith Theegala win the PGA Championship?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXFEDDECISION-25MAY-H25,kalshi,Will the Federal Reserve Hike rates by 25bps at their May 2025 meeting?,not_sports
+stratified: 20 per platform and rule group,poly:700840,polymarket,Spread: Ravens (-7.5),single_game
+stratified: 20 per platform and rule group,kalshi:KXNBADRAFT1-26-ADYB,kalshi,Who will be picked first in the Pro Men's Basketball Draft?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXATP-26USO-TIA,kalshi,Will Frances Tiafoe win the US Open Men's Singles?,other_sports
+stratified: 20 per platform and rule group,poly:2326626,polymarket,Portugal vs. DR Congo: O/U 2.5,single_game
+stratified: 20 per platform and rule group,kalshi:KXNBAWEST-26-SAS,kalshi,Will the San Antonio win the 2026 Pro Basketball Western Conference Championship?,other_sports
+stratified: 20 per platform and rule group,poly:521593,polymarket,Will Netherlands win Eurovision 2025?,not_sports
+stratified: 20 per platform and rule group,poly:540237,polymarket,Will the Washington Commanders win Super Bowl 2026?,other_sports
+stratified: 20 per platform and rule group,poly:1235570,polymarket,Will the Cincinnati Reds win the 2026 World Series?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXNCAAFGAME-26OCT30ARIZTTU-TTU,kalshi,Texas Tech wins,single_game
+stratified: 20 per platform and rule group,kalshi:KXATPMATCH-26AUG11NISCOM-COM,kalshi,Will Francisco Comesana win the Nishikori vs Comesana: Qualification Round 1 match?,single_game
+stratified: 20 per platform and rule group,poly:545198,polymarket,"Ethereum above $2,700 on May 23?",not_sports
+stratified: 20 per platform and rule group,poly:566174,polymarket,Will Slavia Pragu win the 2025–26 Champions League?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXNBAWEST-25-GSW,kalshi,Will the Golden State Warriors win the NBA Western Conference Finals?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-THPC26-MFIT,kalshi,Will Matt Fitzpatrick win the THE PLAYERS Championship?,other_sports
+stratified: 20 per platform and rule group,poly:698378,polymarket,US x Venezuela military engagement by December 15?,not_sports
+stratified: 20 per platform and rule group,poly:2718920,polymarket,Will Portugal vs. Croatia end in a draw?,single_game
+stratified: 20 per platform and rule group,kalshi:KXMAYORNYCNOMD-25-AC,kalshi,Will Andrew Cuomo be the nominee for the NYC Mayorship for the Democratic party in 2025?,not_sports
+stratified: 20 per platform and rule group,poly:509937,polymarket,Will Lazio win the Serie A?,other_sports
+stratified: 20 per platform and rule group,kalshi:PRESPARTYNV-24-D,kalshi,Will the Democratic party win Nevada in the presidential election?,not_sports
+stratified: 20 per platform and rule group,poly:3449516,polymarket,Will Arsenal FC win on 2026-08-16?,single_game
+stratified: 20 per platform and rule group,kalshi:KXNBAGAME-26FEB26SACDAL-DAL,kalshi,Sacramento at Dallas Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26JUL251805NYYPHI-NYY,kalshi,New York Y vs Philadelphia Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26JUL201905PITNYY-PIT,kalshi,Pittsburgh vs New York Y Winner?,single_game
+stratified: 20 per platform and rule group,poly:1806938,polymarket,76ers vs. Spurs,single_game
+stratified: 20 per platform and rule group,kalshi:KXNBAGAME-25DEC20ORLUTA-UTA,kalshi,Orlando vs Utah Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXSB-26-JAX,kalshi,Will the Jacksonville win the 2026 Pro Football Championship?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26JUL061915NYMATL-ATL,kalshi,New York M vs Atlanta Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-PGC26-TFLE,kalshi,Will Tommy Fleetwood win the PGA Championship?,other_sports
+stratified: 20 per platform and rule group,poly:571215,polymarket,Will Frank Crivello win the 2025 National Heads-Up Poker Championship?,not_sports
+stratified: 20 per platform and rule group,poly:537882,polymarket,TikTok sale announced in 2025?,not_sports
+stratified: 20 per platform and rule group,poly:3275573,polymarket,"UFC 330: Islam Makhachev vs. Ian Machado Garry (Welterweight, Main Card)",single_game
+stratified: 20 per platform and rule group,kalshi:KXMLBGAME-26JUN122215CHCSF-SF,kalshi,Chicago C vs San Francisco Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-JODC26-BKOH,kalshi,Will Ben Kohles win the John Deere Classic?,other_sports
+stratified: 20 per platform and rule group,poly:590793,polymarket,Will Native Markets win the USDH ticker?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXCAGOVPRIMARY1ST-26JUN02-1ST-XBEC,kalshi,Will Xavier Becerra finish 1st in the 2026 California Governor primary election?,not_sports
+stratified: 20 per platform and rule group,poly:1552106,polymarket,Lightning vs. Sabres,single_game
+stratified: 20 per platform and rule group,kalshi:KXMLBWORLD-26-IT,kalshi,World Baseball Classic Winner?,other_sports
+stratified: 20 per platform and rule group,poly:4813886,polymarket,North Texas vs. Tulsa,single_game
+stratified: 20 per platform and rule group,kalshi:KXNBAGAME-25NOV17CHIDEN-DEN,kalshi,Chicago vs Denver Winner?,single_game
+stratified: 20 per platform and rule group,poly:898668,polymarket,Will Alpine be the 2026 F1 Constructors' Champion?,other_sports
+stratified: 20 per platform and rule group,kalshi:POPVOTEMOVPA-24-R-B-1.745,kalshi,Will the popular vote margin of victory for Donald Trump in Pennsylvania be between 1.50 and 1.99?,not_sports
+stratified: 20 per platform and rule group,poly:543260,polymarket,Will Samuel Doria Medina win the 2025 Bolivia presidential election?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXRANKLISTGOOGLESEARCH-26JAN-POP,kalshi,#1 search on Google’s Year in Search 2025 Global – People?,not_sports
+stratified: 20 per platform and rule group,poly:931235,polymarket,Will Manchester City FC win on 2025-12-27?,single_game
+stratified: 20 per platform and rule group,kalshi:KXNFLGAME-25DEC14MINDAL-DAL,kalshi,Minnesota at Dallas Winner?,single_game
+stratified: 20 per platform and rule group,kalshi:KXNCAAMBBIG10-26-PUR,kalshi,Will Purdue be the Big 10 tournament champions?,other_sports
+stratified: 20 per platform and rule group,poly:1324216,polymarket,"Will Elon Musk post 420-439 tweets from February 6 to February 13, 2026?",not_sports
+stratified: 20 per platform and rule group,poly:503970,polymarket,Will Trump and Harris debate before election?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXELECTIONMOVZOHRAN-25-ZMAM-B10.5,kalshi,Margin of victory for Zohran Mamdani in the Mayoral Election?,not_sports
+stratified: 20 per platform and rule group,poly:2707639,polymarket,Will Norway win on 2026-06-30?,single_game
+stratified: 20 per platform and rule group,kalshi:KXMOVVAREDISTRICT-26APR21-NO-P1,kalshi,Will the margin of victory for No in the 2026 Virginia redistricting amendment be between 0% and 3%?,not_sports
+stratified: 20 per platform and rule group,poly:509402,polymarket,Will Dejounte Murray lead the NBA in Assists?,other_sports
+stratified: 20 per platform and rule group,poly:506001,polymarket,Will the Chiefs win the AFC Championship?,other_sports
+stratified: 20 per platform and rule group,poly:541813,polymarket,Will Carlos Alcaraz win the 2025 US Open?,other_sports
+stratified: 20 per platform and rule group,poly:555534,polymarket,Ethereum Up or Down on June 27?,not_sports
+stratified: 20 per platform and rule group,poly:4323345,polymarket,Will Real Madrid CF win on 2026-09-20?,single_game
+stratified: 20 per platform and rule group,kalshi:KXHORMUZNORM-26MAR17-B260601,kalshi,"Will the 7-day moving average of transit calls through the Strait of Hormuz as reported by the IMF PortWatch be above 60 before June 1, 2026?",not_sports
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-MAST26-JSPI,kalshi,Will Jordan Spieth win the Masters Tournament?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXNFLDRAFTPICK-26-2-AREE,kalshi,Who will be picked second in the Pro Football Draft?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXGOVSHUTLENGTH-26JAN01-43D,kalshi,Will the federal government shut down for more than 43 days?,not_sports
+stratified: 20 per platform and rule group,poly:506127,polymarket,Will Caleb Williams win NFL MVP for the 2024-25 season?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXSUPERBOWLAD-SB2026-COIN,kalshi,Will Coinbase run an ad during the Big Game 2026?,not_sports
+stratified: 20 per platform and rule group,poly:1435452,polymarket,Wizards vs. Magic,single_game
+stratified: 20 per platform and rule group,kalshi:KXNCAAMBIVY-26-PENN,kalshi,Will Penn be the Ivy League tournament champions?,other_sports
+stratified: 20 per platform and rule group,kalshi:KXNFLGAME-26NOV01PHIWAS-PHI,kalshi,Philadelphia wins,single_game
+stratified: 20 per platform and rule group,kalshi:KXWMENSINGLES-25-ND,kalshi,Will the Novak Djokovic win the 2025 Wimbledon?,other_sports
+stratified: 20 per platform and rule group,kalshi:POPVOTEMOV-24-D-B3.5,kalshi,Will the popular vote margin of victory for  be between 3.00 and 3.99?,not_sports
+stratified: 20 per platform and rule group,poly:253453,polymarket,Fed rate cut by March 20?,not_sports
+stratified: 20 per platform and rule group,poly:508794,polymarket,Will the HBO documentary identify Shinichi Mochizuki as Satoshi?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXFEATURE-26GTA6-BAD,kalshi,Will Bad Bunny be featured on Grand Theft Auto VI: The Album?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXLAMAYORADVANCE-26JUN02-SPRA,kalshi,Will Spencer Pratt qualify for the runoff in the 2026 Los Angeles mayoral election?,not_sports
+stratified: 20 per platform and rule group,poly:1299962,polymarket,Will the government shutdown last 5 days or more?,not_sports
+stratified: 20 per platform and rule group,poly:2466412,polymarket,Israel closes its airspace by June 9?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXELECTIONMOVZOHRAN-25-ZMAM-T24,kalshi,Margin of victory for Zohran Mamdani in the Mayoral Election?,not_sports
+stratified: 20 per platform and rule group,poly:1369864,polymarket,Bitcoin Up or Down on February 14?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXLEAVEWALZ-27JAN01-TWAL-26FEB01,kalshi,Will Tim Walz leave the governorship of Minnesota after Issuance and before February 2026?,not_sports
+stratified: 20 per platform and rule group,poly:501590,polymarket,Will a 3rd party candidate win the popular vote or the Presidency?,not_sports
+stratified: 20 per platform and rule group,kalshi:KXRAINNYC-26JAN02-T0,kalshi,Will it **rain** in New York City on Friday?,not_sports
+stratified: 20 per platform and rule group,poly:1096983,polymarket,Bucks vs. Lakers,single_game
+stratified: 20 per platform and rule group,kalshi:KXPGATOUR-THOC26-KREI,kalshi,Will Kristoffer Reitan win the The Open Championship?,other_sports

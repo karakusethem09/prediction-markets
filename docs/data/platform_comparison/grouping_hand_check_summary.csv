@@ -1,0 +1,5 @@
+sample,platform,checked,agree,disagree
+random: 40 per platform,kalshi,40,40,0
+random: 40 per platform,polymarket,40,40,0
+stratified: 20 per platform and rule group,kalshi,60,58,2
+stratified: 20 per platform and rule group,polymarket,60,59,1
