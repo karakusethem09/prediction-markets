@@ -32,6 +32,7 @@ from load.postgres import DATABASE_URL  # noqa: E402
 
 VOLUME_STEPS = [1_000_000, 2_000_000, 5_000_000, 10_000_000, 25_000_000, 50_000_000]
 HORIZON_BUTTONS = {"1D": 1, "7D": 7, "30D": 30}
+THESIS_URL = "https://github.com/karakusethem09/prediction-markets/blob/main/docs/thesis.pdf"
 # Status colors are reserved for pipeline health and always come with a word (LIVE, STALE, ...)
 STATUS_COLORS = {"live": "#0ca30c", "stale": "#fab219", "failed": "#d03b3b", "no_data": "#898781"}
 
@@ -93,6 +94,8 @@ data = get_data()
 
 st.title("Are prediction market prices calibrated?")
 st.page_link("pages/forward_test_election_2026.py", label="Forward Test — Election 2026: paper trades at real quotes →")
+st.page_link("pages/platform_comparison.py", label="Two platforms compared: calibration measured the same way on both →")
+st.page_link(THESIS_URL, label="The full written report (PDF): data, methods, results and limitations →")
 # Data freshness, always shown: LIVE, STALE, UPDATE FAILED or NO UPDATES YET (rule in analysis.freshness)
 status = get_status()
 fresh = freshness(status, pd.Timestamp.now(tz="UTC"))

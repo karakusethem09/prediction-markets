@@ -124,7 +124,7 @@ flowchart LR
 | Snapshots | [`src/transform/snapshots.py`](src/transform/snapshots.py) | Takes each market's price 1, 7 and 30 days before it closed: the latest price *at or before* that moment, never after, so the result can't leak in. |
 | Load | [`src/load/postgres.py`](src/load/postgres.py) | Upserts everything into PostgreSQL in one transaction (rerunning never duplicates rows) and logs each run. |
 | Analyze | [`src/analysis/calibration.py`](src/analysis/calibration.py) | Price buckets, Wilson confidence intervals, Brier score, Brier skill score and calibration error. |
-| Show | [`app/dashboard.py`](app/dashboard.py) | Interactive Streamlit dashboard with filters for volume, years and platform, and when the data was last updated. |
+| Show | [`app/dashboard.py`](app/dashboard.py) | Interactive Streamlit dashboard with filters for volume, years and platform, and when the data was last updated; one of its pages compares Polymarket and Kalshi from the committed comparison tables. |
 
 ### Daily updates in production
 
@@ -221,9 +221,9 @@ src/report/         build_thesis.py: docs/thesis.md to docs/thesis.pdf
 sql/                schema.sql (markets, price_history, snapshots, processing_status, pipeline_runs),
                     forward_test.sql, migrations/, supabase_security.sql
 notebooks/          the calibration analysis write-up
-app/                dashboard.py (Streamlit) and pages/forward_test_election_2026.py
+app/                dashboard.py (Streamlit), pages/forward_test_election_2026.py and pages/platform_comparison.py
 docs/               the thesis, the research write-ups, the forward-test spec, manual and results
-docs/data/          the forward-test bundle the dashboard page reads, the platform-comparison tables, the thesis's number sources
+docs/data/          the forward-test bundle and the platform-comparison tables the dashboard pages read, the thesis's number sources
 .github/workflows/  pipeline.yml (daily update), tests.yml, forward_test.yml (forward-test collector)
 tests/              pytest
 data/raw/           cached API responses (git-ignored)
