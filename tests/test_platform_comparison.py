@@ -9,8 +9,8 @@ import pytest
 from analysis.calibration import price_bin
 from analysis.platform_comparison import (
     HORIZONS_DAYS, analyze, build_report, calibration_summary, decomposition_from_bins, event_resamples,
-    gap_table, in_long_shot_band, market_group, murphy_decomposition, one_side_of_each_pair, prepare,
-    price_bands, resampled_ratio, summary_table, two_sided_pairs,
+    gap_table, in_long_shot_band, market_group, murphy_decomposition, one_side_of_each_pair, pair_results,
+    platform_seed, prepare, price_bands, resampled_ratio, summary_table, two_sided_pairs, two_sides_of_one_game,
 )
 
 
@@ -136,6 +136,31 @@ def test_summary_counts_near_certain_prices_at_the_edges():
     assert row["brier_low"] <= row["brier"] <= row["brier_high"]
 
 
+def test_each_platform_gets_its_own_reproducible_random_stream():
+    events = pd.Series([f"e{i}" for i in range(50)])  # the same number of events on both platforms
+    _, kalshi = event_resamples(events, n_boot=100, seed=platform_seed("kalshi"))
+    _, polymarket = event_resamples(events, n_boot=100, seed=platform_seed("polymarket"))
+    assert not np.array_equal(kalshi, polymarket)
+    _, again = event_resamples(events, n_boot=100, seed=platform_seed("kalshi"))
+    assert np.array_equal(kalshi, again)
+
+
+def test_a_difference_between_identical_platforms_still_has_an_interval():
+    # Same markets on both platforms: the point difference is 0, but with independent resamples its interval
+    # must straddle 0 (a shared random stream would give every resample a difference of exactly 0)
+    rng = np.random.default_rng(5)
+    prices = rng.uniform(0, 1, 200)
+    outcomes = (rng.uniform(size=200) < prices).astype(int)
+    rows = [{"market_id": f"{platform}{i}", "event_id": f"{platform}e{i // 2}", "platform": platform,
+             "group": "single_game", "horizon_days": 1, "price": prices[i], "outcome": outcomes[i]}
+            for platform in ["polymarket", "kalshi"] for i in range(200)]
+    table, resamples = summary_table(pd.DataFrame(rows), n_boot=200)
+    assert not np.array_equal(resamples[("kalshi", "all", 1)]["brier"], resamples[("polymarket", "all", 1)]["brier"])
+    gap = gap_table(table, resamples).iloc[0]
+    assert gap["brier"] == pytest.approx(0)
+    assert gap["brier_low"] < 0 < gap["brier_high"]
+
+
 def test_gap_parts_add_up_to_the_brier_gap():
     rng = np.random.default_rng(3)
     rows = []
@@ -170,13 +195,42 @@ def test_price_bands_put_edges_and_one_in_the_right_band():
 
 # ---------- two-sided pairs ----------
 
-def test_two_sided_pairs_and_keeping_one_side():
-    markets = pd.DataFrame({"market_id": ["a1", "a2", "b1", "b2", "c1", "c2", "c3"], "platform": "kalshi",
-                            "event_id": ["A", "A", "B", "B", "C", "C", "C"], "outcome": [1, 0, 1, 1, 1, 0, 0]})
-    assert two_sided_pairs(markets).tolist() == [True, True, False, False, False, False, False]
-    data = markets.assign(event=markets["event_id"], two_sided_pair=two_sided_pairs(markets), horizon_days=1)
-    kept = one_side_of_each_pair(data)
-    assert sorted(kept["market_id"]) == ["a1", "b1", "b2", "c1", "c2", "c3"]
+@pytest.mark.parametrize("questions, sides", [
+    (["Philadelphia wins", "Kansas City wins"], True),
+    (["Will Michael Zheng win the Zheng vs Kecmanovic: Round Of 128 match?",
+      "Will Miomir Kecmanovic win the Zheng vs Kecmanovic: Round Of 128 match?"], True),
+    (["Will Everton win on 2024-12-07?", "Will Liverpool win on 2024-12-07?"], True),
+    (["Dallas at Denver Winner?", "Dallas at Denver Winner?"], True),
+    (["Philadelphia wins", "Philadelphia wins"], False),  # the same side twice
+    (["Lakers vs. Celtics", "Spread: Lakers (-4.5)"], False),  # a moneyline next to a spread
+    (["Oklahoma City wins by over 13.5 points?", "Oklahoma City wins by over 16.5 points?"], False),  # two lines
+    (["Game 1: New York at San Antonio: Total Points"] * 2, False),  # two lines of a total, same title
+    (["Oklahoma City vs Los Angeles C Winner?", "Oklahoma City vs LA Winner?"], False),  # worded differently
+])
+def test_two_sides_of_one_game_from_wording(questions, sides):
+    assert two_sides_of_one_game(questions) == sides
+
+
+def test_two_sided_pairs_are_structural_and_ignore_results():
+    rows = [("a1", "A", "Philadelphia wins", 0), ("a2", "A", "Kansas City wins", 0),  # a pair, even with no winner
+            ("b1", "B", "Dallas at Denver Winner?", 1), ("b2", "B", "Dallas at Denver Winner?", 0),
+            # two markets, opposite results, but not a game: never a pair
+            ("c1", "C", "Will Jannik Sinner win the 2026 Australian Open?", 1),
+            ("c2", "C", "Will Carlos Alcaraz win the 2026 Australian Open?", 0),
+            ("d1", "D", "Lakers vs. Celtics", 1), ("d2", "D", "Spread: Lakers (-4.5)", 0),
+            ("e1", "E", "Arsenal wins", 0), ("e2", "E", "Chelsea wins", 0), ("e3", "E", "Tie is the result", 1)]
+    markets = pd.DataFrame(rows, columns=["market_id", "event_id", "question", "outcome"]).assign(platform="kalshi")
+    markets["group"] = market_group(markets["question"])
+    paired = two_sided_pairs(markets)
+    assert markets.loc[paired, "market_id"].tolist() == ["a1", "a2", "b1", "b2"]
+    flipped = two_sided_pairs(markets.assign(outcome=1 - markets["outcome"]))  # results play no part
+    assert flipped.tolist() == paired.tolist()
+
+    markets = markets.assign(event=markets["event_id"], two_sided_pair=paired)
+    results = pair_results(markets).loc["kalshi"]
+    assert (results[1], results[0], results[2]) == (1, 1, 0)  # B had one winner, A none
+    kept = one_side_of_each_pair(markets.assign(horizon_days=1))
+    assert sorted(kept["market_id"]) == ["a1", "b1", "c1", "c2", "d1", "d2", "e1", "e2", "e3"]
 
 
 # ---------- the whole report on made-up data ----------

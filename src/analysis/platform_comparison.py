@@ -163,19 +163,65 @@ def load_tables(database_url=DATABASE_URL):
     return markets, snapshots
 
 
+# How a question names one side of a game: "Philadelphia wins", "Arizona vs Los Angeles C game: Arizona wins?",
+# "Will A win the A vs B match?", "Will A win on 2026-05-01?". The rest of the wording is the game.
+NAMED_SIDE = [re.compile(r"^(?:(?P<game>.+): )?(?P<side>[^:?]+?) wins\??$", re.IGNORECASE),
+              re.compile(r"^Will (?:the )?(?P<side>.+?) win (?:the )?(?P<game>.+)$", re.IGNORECASE)]
+# A game-winner title that names both sides; Kalshi gives both sides' markets this same title
+GAME_WINNER_TITLE = re.compile(r"^(?:game \d+: )?.+ (?:vs\.?|at) .+ winner\??$", re.IGNORECASE)
+
+
+def named_side(question):
+    """(game, side) when the question names one side of a game, else (question, None); lower case, single spaces."""
+    question = " ".join(str(question).split()).lower()
+    for pattern in NAMED_SIDE:
+        match = pattern.match(question)
+        if match:
+            return match.group("game") or "", match.group("side")
+    return question, None
+
+
+def two_sides_of_one_game(questions):
+    """Whether two questions are the two sides of one game, judged from their wording alone: each names a
+    different side with otherwise the same wording, or both carry the same game-winner title."""
+    (game_a, side_a), (game_b, side_b) = (named_side(q) for q in questions)
+    if side_a is not None and side_b is not None:
+        return game_a == game_b and side_a != side_b
+    return side_a is None and side_b is None and game_a == game_b and bool(GAME_WINNER_TITLE.match(game_a))
+
+
 def two_sided_pairs(markets):
-    """True for markets whose event has exactly two markets with opposite results: usually the two sides of
-    one game, which Kalshi lists as two separate yes/no markets (one per team)."""
+    """True for the markets of a *two-sided pair*: an event with exactly two markets in the sample, both single
+    games by market_group, whose questions are the two sides of one game (two_sides_of_one_game). Kalshi lists
+    each side of a game as its own yes/no market; Polymarket usually has one market per game.
+
+    Structural only: results are never used (pair_results reports them as a check). Not pairs: two lines of
+    one spread or total, a moneyline next to a spread, a game next to one of its maps, or two titles that word
+    the same game differently.
+    """
     events = event_keys(markets)
-    per_event = markets.groupby([markets["platform"], events])["outcome"].agg(["size", "sum"])
-    paired = per_event[(per_event["size"] == 2) & (per_event["sum"] == 1)].index
-    return pd.MultiIndex.from_arrays([markets["platform"], events]).isin(paired)
+    keys = [markets["platform"], events]
+    size = markets.groupby(keys)["market_id"].transform("size")
+    all_games = markets["group"].eq("single_game").groupby(keys).transform("all")
+    candidates = markets[size.eq(2) & all_games]
+    sides = candidates.groupby([candidates["platform"], event_keys(candidates)])["question"].agg(
+        lambda questions: two_sides_of_one_game(list(questions)))
+    return pd.MultiIndex.from_arrays(keys).isin(sides[sides].index)
+
+
+def pair_results(markets):
+    """A check of the pair definition, never part of it: per platform, how many two-sided pairs had results
+    summing to 1 (one side won), 0 (neither, e.g. a draw) or 2."""
+    pairs = markets[markets["two_sided_pair"]]
+    wins = pairs.groupby([pairs["platform"], pairs["event"]])["outcome"].sum()
+    table = wins.groupby(level="platform").value_counts().unstack(fill_value=0)
+    return table.reindex(index=list(PLATFORMS), columns=[1, 0, 2], fill_value=0)
 
 
 def prepare(markets, snapshots):
     """Markets with their group, and snapshots with the market details the analysis needs."""
     markets = markets.assign(group=market_group(markets["question"]), event=event_keys(markets))
-    markets["two_sided_pair"] = two_sided_pairs(markets)
+    markets["two_sided_pair"] = two_sided_pairs(markets)  # needs the group
     columns = ["market_id", "platform", "event_id", "event", "question", "outcome", "volume_usd", "group",
                "two_sided_pair"]
     data = snapshots.merge(markets[columns], on="market_id", validate="many_to_one")
@@ -189,21 +235,21 @@ def one_side_of_each_pair(data):
     return pd.concat([data[~data["two_sided_pair"]], pairs], ignore_index=True)
 
 
-def mirrored_long_shots(data, platform="kalshi", horizon=BAND_HORIZON_DAYS):
-    """Of the snapshots in the 20-30% band: how many have the other side of their two-sided pair priced at the
-    same horizon, and how many of those other sides sit in the 70-80% band (the mirror image)."""
+def other_side_of_long_shots(data, platform="kalshi", horizon=BAND_HORIZON_DAYS):
+    """Of the snapshots in the 20-30% band: how many are one side of a two-sided pair whose other side is also
+    priced at this horizon, and how many of those other sides sit in the 70-80% band."""
     snapshots = data[(data["platform"] == platform) & (data["horizon_days"] == horizon)]
     band = snapshots[in_long_shot_band(snapshots["price"])]
     sides = snapshots.loc[snapshots["two_sided_pair"], ["event", "market_id", "price"]]
     other = band[["event", "market_id"]].merge(sides, on="event", suffixes=("", "_other"))
     other = other[other["market_id"] != other["market_id_other"]]
-    mirror = (other["price"] >= 1 - LONG_SHOT[1]) & (other["price"] < 1 - LONG_SHOT[0])
-    return {"band": len(band), "other_side_priced": len(other), "other_side_in_mirror_band": int(mirror.sum())}
+    in_70_80 = (other["price"] >= 1 - LONG_SHOT[1]) & (other["price"] < 1 - LONG_SHOT[0])
+    return {"band": len(band), "other_side_priced": len(other), "other_side_in_70_80": int(in_70_80.sum())}
 
 
 def pair_sides(data, platform="kalshi", horizon=1):
     """Brier score of the first and of the second side (by market_id) of every two-sided pair with both sides
-    priced at this horizon: nearly equal if the two prices mirror each other."""
+    priced at this horizon: nearly equal when one side's price is close to 1 minus the other's."""
     pairs = data[(data["platform"] == platform) & (data["horizon_days"] == horizon) & data["two_sided_pair"]]
     pairs = pairs[pairs.groupby("event")["market_id"].transform("size") == 2].sort_values("market_id")
     squared = (pairs["price"] - pairs["outcome"]) ** 2
@@ -213,8 +259,15 @@ def pair_sides(data, platform="kalshi", horizon=1):
 
 # ---------- event-level resampling ----------
 
+def platform_seed(platform):
+    """Each platform's own random stream, derived from SEED: the two platforms are resampled independently, so
+    an interval for a difference between them is honest, and every run gives the same numbers."""
+    return np.random.SeedSequence(SEED, spawn_key=(list(PLATFORMS).index(platform),))
+
+
 def event_resamples(events, n_boot=N_BOOT, seed=SEED):
-    """Resample whole events with replacement, as analysis/bootstrap.py does.
+    """Resample whole events with replacement, as analysis/bootstrap.py does. seed: an int or a SeedSequence
+    (see platform_seed).
 
     Returns (codes, draws): each row's event number, and draws[b, e] = how often event e was drawn in
     resample b. A market counts as often as its event was drawn.
@@ -251,7 +304,7 @@ def decomposition_from_bins(size, price_sum, outcome_sum):
     With n_k markets in bucket k, average price f_k and happened rate o_k, and o the overall rate:
       reliability = sum n_k (f_k - o_k)^2 / N   how far prices are from what happened (0 = calibrated)
       resolution  = sum n_k (o_k - o)^2 / N     how much the buckets' outcomes differ from the overall rate
-      uncertainty = o (1 - o)                   how hard the questions were for a forecaster with no information
+      uncertainty = o (1 - o)                   set by the YES rate alone: the score of always forecasting o
     """
     size, price_sum, outcome_sum = (np.asarray(a, dtype=float) for a in (size, price_sum, outcome_sum))
     total = size.sum(axis=-1)
@@ -354,7 +407,7 @@ def summary_table(data, groups=("all",), n_boot=N_BOOT):
                 keep = (data["platform"] == platform) & (data["horizon_days"] == horizon)
                 if group != "all":
                     keep &= data["group"] == group
-                row, boot = calibration_summary(data[keep], n_boot=n_boot)
+                row, boot = calibration_summary(data[keep], n_boot=n_boot, seed=platform_seed(platform))
                 rows.append({"platform": platform, "group": group, "horizon_days": horizon, **row})
                 resamples[(platform, group, horizon)] = boot
     return pd.DataFrame(rows), resamples
@@ -431,7 +484,7 @@ def price_bands(data, horizon=BAND_HORIZON_DAYS, n_boot=N_BOOT):
         for band in range(N_BINS):
             rows.append({"platform": platform, "horizon_days": horizon, "band": band,
                          "band_low": band / N_BINS, "band_high": (band + 1) / N_BINS,
-                         **band_row(part[bands == band], n_boot=n_boot)})
+                         **band_row(part[bands == band], n_boot=n_boot, seed=platform_seed(platform))})
     return pd.DataFrame(rows)
 
 
@@ -448,7 +501,8 @@ def long_shot_rows(data, horizon=BAND_HORIZON_DAYS, n_boot=N_BOOT):
         band = part[in_long_shot_band(part["price"])]
         for group in ["all", *GROUPS]:
             piece = band if group == "all" else band[band["group"] == group]
-            rows.append({"platform": platform, "group": group, "horizon_days": horizon, **band_row(piece, n_boot=n_boot)})
+            rows.append({"platform": platform, "group": group, "horizon_days": horizon,
+                         **band_row(piece, n_boot=n_boot, seed=platform_seed(platform))})
     return pd.DataFrame(rows)
 
 
@@ -464,7 +518,7 @@ def favourites_by_volume(data, horizon=1, band=FAVOURITES, n_boot=N_BOOT):
         in_band = (games["price"] >= band[0]) & (games["price"] < band[1])
         for third in ["lowest", "middle", "highest"]:
             rows.append({"platform": platform, "horizon_days": horizon, "volume_third": third,
-                         **band_row(games[in_band & (thirds == third)], n_boot=n_boot)})
+                         **band_row(games[in_band & (thirds == third)], n_boot=n_boot, seed=platform_seed(platform))})
     return pd.DataFrame(rows)
 
 
@@ -729,6 +783,13 @@ def band_rows(table, label=None):
     return pd.DataFrame(rows).fillna("")
 
 
+def pair_results_text(table):
+    """The check of the pair definition against results, as one sentence."""
+    parts = [f"{PLATFORMS[p]} {int(table.loc[p].sum()):,} pairs: {int(table.loc[p, 1]):,} with exactly one side winning, "
+             f"{int(table.loc[p, 0]):,} with neither (e.g. a draw), {int(table.loc[p, 2]):,} with both" for p in table.index]
+    return "As a check, not part of the definition: " + "; ".join(parts) + "."
+
+
 def small_cells_sentence(table, what, describe):
     """Name every cell with fewer than MIN_EVENTS events (describe(row) labels a cell)."""
     small = table[table["too_small"] & (table["markets"] > 0)]
@@ -782,20 +843,23 @@ def summary_points(results):
                   f"more, or 1% or less), against {pct(one['kalshi'].near_certain_share, 0)} of Kalshi's; without them the "
                   f"1-day Brier scores are {num(one['kalshi'].brier_rest)} and {num(one['polymarket'].brier_rest)}.")
     gap = gaps.loc[1]
-    calibration_part = gap["reliability"]
-    question_part = gap["resolution"] + gap["uncertainty"]
+    reliability_part = gap["reliability"]
+    resolution_and_uncertainty_part = gap["resolution"] + gap["uncertainty"]
     parts = ["reliability", "resolution", "uncertainty", "within_bin"]
     largest = {h: max(parts, key=lambda part: abs(gaps.loc[h, part])) for h in HORIZONS_DAYS}
     points.append(
         f"**Where the 1-day gap comes from.** The Brier gap of {signed(gap['brier'], 3)} (Kalshi − Polymarket) splits into "
-        f"{signed(gap['reliability'], 3)} from reliability (miscalibration), {signed(gap['resolution'], 3)} from resolution "
-        f"(Kalshi {num(one['kalshi'].resolution)}, Polymarket {num(one['polymarket'].resolution)}) and "
-        f"{signed(gap['uncertainty'], 3)} from uncertainty ({num(one['kalshi'].uncertainty)} vs "
-        f"{num(one['polymarket'].uncertainty)}). "
-        + ("So it is mostly about how hard the questions were to call, not about miscalibration. "
-           if abs(calibration_part) < abs(question_part) / 3 else "Miscalibration is a sizeable part of it. ")
-        + f"The largest part is {', '.join(f'{PART_NAMES[largest[h]]} at {h}d' for h in HORIZONS_DAYS)}; reliability's part is "
-          f"at most {signed(gaps['reliability'].abs().max(), 3)} at any horizon.")
+        f"{signed(gap['reliability'], 3)} from reliability (miscalibration within the 10 price buckets), "
+        f"{signed(gap['resolution'], 3)} from resolution (Kalshi {num(one['kalshi'].resolution)}, Polymarket "
+        f"{num(one['polymarket'].resolution)}) and {signed(gap['uncertainty'], 3)} from uncertainty "
+        f"({num(one['kalshi'].uncertainty)} vs {num(one['polymarket'].uncertainty)}). "
+        + ("So the gap is mostly lower resolution plus higher uncertainty, not binned miscalibration. "
+           if abs(reliability_part) < abs(resolution_and_uncertainty_part) / 3 else
+           "Binned miscalibration is a sizeable part of it. ")
+        + "Only uncertainty is fixed by the YES rate; resolution is how well the prices separate what happened from "
+          "what didn't, and the decomposition cannot say why it differs (market mix, information, or the platform "
+          f"itself). The largest part is {', '.join(f'{PART_NAMES[largest[h]]} at {h}d' for h in HORIZONS_DAYS)}; "
+          f"reliability's part is at most {signed(gaps['reliability'].abs().max(), 3)} at any horizon.")
     single = results["single_game_gaps"].set_index("horizon_days")
     like, apart, all_smaller = [], [], True
     for h in single.index:
@@ -809,10 +873,16 @@ def summary_points(results):
                   if all_smaller else "The gap is not smaller than across all markets at every horizon")
     conclusion += (f"; its interval excludes zero only at {' and '.join(apart)}." if apart else
                    "; its interval includes zero at every horizon.")
-    kg1, pg1 = cell(groups, "kalshi", 1, "single_game"), cell(groups, "polymarket", 1, "single_game")
+    if all_smaller:
+        conclusion += (" This comparison, not the decomposition, is the evidence that the market mix accounts for most "
+                       "of the all-market gap.")
+    one_side = results["one_side_gaps"].set_index("horizon_days")
+    if 1 in one_side.index:
+        o = one_side.loc[1]
+        conclusion += (f" With one side of each two-sided pair the 1-day single-game difference is {signed(o['brier'], 3)} "
+                       f"({signed(o['brier_low'], 3)} to {signed(o['brier_high'], 3)}).")
     points.append(f"**Like for like.** Within single games or matches, Kalshi vs Polymarket: {'; '.join(like)}. "
-                  f"{conclusion} At 1 day reliability in this group is {num(kg1.reliability, 4)} on Kalshi and "
-                  f"{num(pg1.reliability, 4)} on Polymarket.")
+                  f"{conclusion}")
     band = {pl: long_shot[(long_shot.platform == pl) & (long_shot.group == "all")].iloc[0] for pl in PLATFORMS}
     points.append(f"**20–30% at {BAND_HORIZON_DAYS} days.** YES happened {pct(band['kalshi'].yes_rate)} of the time on Kalshi "
                   f"against an average price of {pct(band['kalshi'].mean_price)} ({pts(band['kalshi'].yes_rate_minus_price)}, "
@@ -911,6 +981,8 @@ def build_report(results, generated_at):
                  f"so even their 30-day snapshot ({pres - pd.Timedelta(days=30):%Y-%m-%d}) came after the November 2024 "
                  "election had been decided." if pres is not None else "")
     pairs, pair_check = results["pair_check"], results["one_side"]
+    both = results["single_game_gaps"].set_index("horizon_days")
+    one = results["one_side_gaps"].set_index("horizon_days")
     pair_sentence = "; ".join(
         f"{h}d {num(cell(overall, 'kalshi', h).brier)} → {num(cell(pair_check, 'kalshi', h).brier)}" for h in HORIZONS_DAYS)
     favourites = results["favourites"]
@@ -921,7 +993,9 @@ def build_report(results, generated_at):
         f"{pct(fav[(p, 'lowest')].mean_price, 0)} and {pct(fav[(p, 'highest')].mean_price, 0)})"
         for p, name in PLATFORMS.items())
     long_all = long_shot[long_shot["group"] == "all"]
-    mirror = results["mirrored_long_shots"]
+    other_side = results["other_side_of_long_shots"]
+    games = results["markets"][results["markets"]["group"] == "single_game"]
+    single_pairs = games.groupby("platform")["two_sided_pair"].mean()  # share of single-game markets in a pair
 
     sections = [
         "# Polymarket and Kalshi: calibration measured the same way",
@@ -933,9 +1007,14 @@ def build_report(results, generated_at):
 
         "## 1. The two samples\n\nEvery resolved market in the database with at least $1M traded and open at least a day "
         "(the project's filters), and its snapshots: the latest price at or before 1, 7 and 30 days before close, at most "
-        "a day old. A *two-sided pair* is an event with exactly two markets and opposite results, usually the two teams "
-        "of one game: Kalshi lists each side as its own yes/no market, where Polymarket has one market per game "
-        "(this project uses its first outcome).\n\n" + markdown_table(sample_view),
+        "a day old.\n\n"
+        "A *two-sided pair* is an event with exactly two markets in the sample, both single games, whose questions are "
+        "the two sides of one game: each names a different side with otherwise the same wording (`Philadelphia wins` / "
+        "`Kansas City wins`, `Will A win the A vs B match?` / `Will B win the A vs B match?`, `Will A win on <date>?` / "
+        "`Will B win on <date>?`), or both carry the same game-winner title (`Dallas at Denver Winner?`). It uses "
+        "question text only, never results, and leaves out pairs whose two titles word the game differently. Kalshi "
+        "lists each side of a game as its own yes/no market; Polymarket usually has one market per game (this project "
+        "uses its first outcome). " + pair_results_text(results["pair_results"]) + "\n\n" + markdown_table(sample_view),
 
         "## 2. Calibration per platform and horizon\n\n"
         "Brier score = average of (price − outcome)², lower is better. *Near-certain* = a price of 99% or more, or 1% "
@@ -960,8 +1039,8 @@ def build_report(results, generated_at):
         "With the same 10 price buckets as the curves: **reliability** is how far each bucket's average price is from "
         "how often its markets happened (0 = perfectly calibrated; this is the miscalibration part). **Resolution** is "
         "how much the buckets' YES rates differ from the overall YES rate (higher is better: the prices sort what "
-        "happens from what doesn't). **Uncertainty** is YES rate × (1 − YES rate), set by the questions alone (0.25 when "
-        "half happen). Binned Brier = reliability − resolution + uncertainty exactly, where the binned Brier replaces "
+        "happens from what doesn't). **Uncertainty** is YES rate × (1 − YES rate), set by how often YES happened in the "
+        "sample, not by the prices (0.25 when half happen). Binned Brier = reliability − resolution + uncertainty exactly, where the binned Brier replaces "
         "every price by its bucket's average price; the ordinary Brier adds a small within-bucket term. The "
         "*Rel − Res + Unc − binned* column checks this identity numerically, with the binned Brier computed market by "
         f"market (largest gap in any cell of this report: {max_gap:.1e}).\n\n"
@@ -972,9 +1051,15 @@ def build_report(results, generated_at):
         + "\n\nThe Brier gap (Kalshi − Polymarket) split into those parts, with 95% intervals from the two platforms' "
           "independent resamples. The parts add up to the gap; resolution *lowers* the Brier score, so its part is "
           "minus the difference in resolution.\n\n" + markdown_table(gap_rows(results["gaps"]))
-        + f"\n\nKalshi's higher uncertainty partly reflects its YES rate being closer to 50% "
-          f"({pct(k1.yes_rate)} vs {pct(p1.yes_rate)} at 1 day), which two-sided pairs push towards one half. The same "
-          "decomposition per group:\n\n" + markdown_table(decomposition_rows(groups, group_label=True)),
+        + "\n\nWhat this can and cannot say: a small reliability part means the gap is not miscalibration within the "
+          "10 price buckets. Only uncertainty is fixed by the YES rate. Resolution says how well the prices separated what "
+          "happened from what didn't, not why: lower resolution can come from a mix of closer contests, from less "
+          "information in the prices, or from the platform itself, and the decomposition cannot tell these apart. The "
+          "like-for-like comparison in section 3 is the evidence on market mix."
+        + f"\n\nKalshi's higher uncertainty reflects its YES rate being closer to 50% ({pct(k1.yes_rate)} vs "
+          f"{pct(p1.yes_rate)} at 1 day); a two-sided pair in which one side won adds one YES and one NO, which pulls the "
+          "rate towards one half. The same decomposition per group:\n\n"
+        + markdown_table(decomposition_rows(groups, group_label=True)),
 
         f"## 5. Price bands {BAND_HORIZON_DAYS} days before close\n\n"
         f"> **Historical and in-sample.** These are recorded snapshot prices {BAND_HORIZON_DAYS} days before each market's "
@@ -988,18 +1073,19 @@ def build_report(results, generated_at):
         + "\n\nPer group:\n\n" + markdown_table(band_rows(long_shot[long_shot["group"] != "all"],
                                                           ("Group", lambda r: GROUPS[r.group])))
         + "\n\n" + small_cells_sentence(long_shot[long_shot["group"] != "all"], "group in this band", describe_group_cell)
-        + f"\n\nOn Kalshi a game's two sides are separate markets. Of the {mirror['band']} Kalshi snapshots in this band, "
-          f"{mirror['other_side_priced']} have the other side of their game priced at {BAND_HORIZON_DAYS} days too, and "
-          f"{mirror['other_side_in_mirror_band']} of those sit in the 70–80% band: their results there are the same games "
-          "seen from the other side, with the opposite sign.\n\n"
+        + f"\n\nOf the {other_side['band']} Kalshi snapshots in this band, {other_side['other_side_priced']} are one side "
+          f"of a two-sided pair whose other side is also priced at {BAND_HORIZON_DAYS} days, and "
+          f"{other_side['other_side_in_70_80']} of those other sides sit in the 70–80% band: those games appear in both "
+          "bands, once from each side.\n\n"
         f"### All bands, {BAND_HORIZON_DAYS} days before close\n\n" + markdown_table(band_rows(bands, ("Price band", band_label)))
         + "\n\n" + small_cells_sentence(bands, "band", describe_band_cell),
 
         "## 6. Check: one side of each two-sided pair\n\n"
-        f"Kalshi lists both sides of a game, so {pct(s.loc['kalshi', 'two_sided_pair_markets'] / s.loc['kalshi', 'markets'], 0)} "
-        f"of its markets are mirror images of another market in the data (Polymarket: "
-        f"{pct(s.loc['polymarket', 'two_sided_pair_markets'] / s.loc['polymarket', 'markets'], 0)}). Keeping only the first "
-        "market of each such pair (by `market_id`, which ignores prices and results) and every other market as it is:\n\n"
+        f"{pct(s.loc['kalshi', 'two_sided_pair_markets'] / s.loc['kalshi', 'markets'], 0)} of Kalshi's markets are in a "
+        f"two-sided pair (section 1; Polymarket: "
+        f"{pct(s.loc['polymarket', 'two_sided_pair_markets'] / s.loc['polymarket', 'markets'], 0)}), so many Kalshi games "
+        "enter twice, once from each side. Keeping only the first market of each pair (by `market_id`, which ignores "
+        "prices and results) and every other market as it is:\n\n"
         + markdown_table(pd.DataFrame([{
             "Platform": PLATFORMS[r.platform], "Group": GROUPS.get(r.group, "All markets"), "Horizon": f"{r.horizon_days}d",
             "Markets": f"{r.markets:,}", "Brier [95%]": with_interval(r.brier, r.brier_low, r.brier_high),
@@ -1010,8 +1096,15 @@ def build_report(results, generated_at):
           f"Polymarket ones. Kalshi's Brier score on all markets moves {pair_sentence} (both sides → one side). The two "
           f"sides of a pair score almost the same (first side {num(results['pair_sides']['first'], 4)}, second side "
           f"{num(results['pair_sides']['second'], 4)} on Kalshi at 1 day, over {results['pair_sides']['events']:,} pairs), "
-          "so the score moves because games then count once instead of twice next to the other markets, not because "
-          "one side is priced better.",
+          "so the all-market score moves mainly because those games then count once instead of twice next to the other "
+          "markets.\n\nThe Kalshi − Polymarket Brier difference within single games or matches, with both sides of each "
+          "pair (as in section 3) and with one side (95% intervals from independent resamples of the two platforms):\n\n"
+        + markdown_table(pd.DataFrame([{
+            "Horizon": f"{h}d",
+            "Both sides": with_interval(*both.loc[h, ["brier", "brier_low", "brier_high"]], fmt=lambda v: signed(v, 4)),
+            "One side of each pair": with_interval(*one.loc[h, ["brier", "brier_low", "brier_high"]],
+                                                   fmt=lambda v: signed(v, 4))}
+            for h in both.index.intersection(one.index)])),
 
         "## Limitations\n\n"
         f"- **Different market mix.** Kalshi's sample is {pct(s.loc['kalshi', 'markets_single_game'] / s.loc['kalshi', 'markets'], 0)} "
@@ -1041,9 +1134,11 @@ def build_report(results, generated_at):
         f"from 2025 on ({pct(s.loc['kalshi', 'closed_2025_or_later'] / s.loc['kalshi', 'markets'], 1)} of its markets closed in 2025 "
         f"or later, through {s.loc['kalshi', 'last_close']:%Y-%m-%d}); Polymarket's runs from "
         f"{s.loc['polymarket', 'first_close']:%Y-%m-%d} to {s.loc['polymarket', 'last_close']:%Y-%m-%d}.\n"
-        "- **Two-sided pairs.** Both sides of most Kalshi games are in the data, so its curve is partly mirror-symmetric "
-        "and its YES rate is pulled towards 50%. The event bootstrap keeps the intervals honest about this; section 6 "
-        "shows the numbers with one side only.\n"
+        f"- **Two-sided pairs.** {pct(single_pairs['kalshi'], 0)} of Kalshi's single-game markets are one side of a "
+        f"two-sided pair (Polymarket: {pct(single_pairs['polymarket'], 0)}), so those games enter twice, once from each "
+        "side, and where one side won the YES rate is pulled towards 50%. The event bootstrap treats each pair as one "
+        "event; section 6 shows the numbers with one side only. The pair rule reads wording only, so it misses pairs "
+        "whose two titles word the game differently.\n"
         "- **No fees, no spread.** Every return in section 5 is before fees, spreads and price impact.\n"
         "- **In-sample.** Everything here describes markets that have already resolved, and the 20–30% band was chosen "
         "after looking at Polymarket's history. Nothing was fixed in advance, so none of it is a test.\n"
@@ -1069,7 +1164,7 @@ def analyze(markets, snapshots, raw_polymarket=None, raw_folder=None, hand_label
     overall, resamples = summary_table(data, n_boot=n_boot)
     groups, group_resamples = summary_table(data, groups=list(GROUPS), n_boot=n_boot)
     reduced = one_side_of_each_pair(data)
-    one_side, _ = summary_table(reduced, groups=["all", "single_game"], n_boot=n_boot)
+    one_side, one_side_resamples = summary_table(reduced, groups=["all", "single_game"], n_boot=n_boot)
     removed = ((data["horizon_days"] == 1).groupby(data["platform"]).sum()
                - (reduced["horizon_days"] == 1).groupby(reduced["platform"]).sum())  # 1-day snapshots left out
     poly_table, poly_marked = polymarket_game_check(
@@ -1084,7 +1179,9 @@ def analyze(markets, snapshots, raw_polymarket=None, raw_folder=None, hand_label
         "curves": curves[curves["group"] == "all"], "group_curves": curves[curves["group"] != "all"],
         "bands": price_bands(data, n_boot=n_boot), "long_shot": long_shot_rows(data, n_boot=n_boot),
         "favourites": favourites_by_volume(data, n_boot=n_boot), "one_side": one_side, "pair_check": removed,
-        "pair_sides": pair_sides(data), "mirrored_long_shots": mirrored_long_shots(data),
+        "one_side_gaps": gap_table(one_side, one_side_resamples, "single_game"),
+        "pair_results": pair_results(markets), "pair_sides": pair_sides(data),
+        "other_side_of_long_shots": other_side_of_long_shots(data),
         "kalshi_pres_close": pres.max() if len(pres) else None,
         "validation": {
             "kalshi_category": kalshi_category_check(markets), "polymarket_marker": poly_table,
@@ -1107,6 +1204,9 @@ def write_bundle(results, out_dir=OUT_DIR):
     results["long_shot"].to_csv(out_dir / "long_shot_band_7d.csv", index=False)
     results["favourites"].to_csv(out_dir / "favourites_by_volume_1d.csv", index=False)
     results["one_side"].to_csv(out_dir / "one_side_of_each_pair.csv", index=False)
+    results["one_side_gaps"].to_csv(out_dir / "one_side_of_each_pair_gaps.csv", index=False)
+    results["pair_results"].rename(columns=lambda wins: f"pairs_with_{wins}_winners").rename_axis("platform").to_csv(
+        out_dir / "two_sided_pair_results.csv")
     results["markets"][["market_id", "platform", "event", "group", "two_sided_pair"]].rename(
         columns={"event": "event_key"}).to_csv(out_dir / "market_groups.csv", index=False)
     validation = results["validation"]
