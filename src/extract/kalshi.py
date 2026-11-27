@@ -6,12 +6,12 @@ Markets are therefore listed from both tiers, and each market's prices are asked
 should be in, then from the other one if that tier doesn't have it. Public market data needs no
 account or key.
 
-    python -m extract.kalshi    # the full download; safe to stop and run again, it resumes
+    python -m extract.kalshi    # the full download; safe to stop and run again the same day, it resumes
 """
 import gzip
 import json
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -22,6 +22,7 @@ BASE_URL = "https://api.elections.kalshi.com/trade-api/v2"  # serves every categ
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MARKETS_DIR = PROJECT_ROOT / "data" / "raw" / "kalshi" / "markets"  # one dated folder per market listing
 COMPLETE_FILE = "complete.json"  # written into a dated folder once its listing has finished
+STARTED_FILE = "started.json"  # written into a dated folder when its listing starts
 # No date folder here: a settled market's history never changes, so a file downloaded once is kept
 PRICES_DIR = PROJECT_ROOT / "data" / "raw" / "kalshi" / "prices"
 EVENTS_DIR = PROJECT_ROOT / "data" / "raw" / "kalshi" / "events"
@@ -50,24 +51,49 @@ LISTINGS = {
 
 
 def listing_folder(markets_dir=MARKETS_DIR, today=None):
-    """The dated folder this run lists into: the newest one if its listing never finished (so a
-    stopped run resumes there, even on a later day), otherwise a new one for today."""
-    folders = sorted(d for d in markets_dir.iterdir() if d.is_dir()) if markets_dir.exists() else []
-    if folders and not (folders[-1] / COMPLETE_FILE).exists():
-        return folders[-1]
+    """The dated folder this run lists into: always today's, so a stopped run resumes there only on
+    the same day. A listing stopped on an earlier day is left unfinished (start_listing says so):
+    its saved pages, a series' last page included, would miss every market settled since."""
     return markets_dir / (today or date.today()).isoformat()
 
 
-# Chosen once, when the module is loaded, so a long run never switches folders halfway
+# Chosen once, when the module is loaded, so a long run that goes past midnight never switches folders
 RAW_DIR = listing_folder()
 
 
-def save_gzip_json(path, data):
-    """Save data as gzipped JSON (listing pages shrink 20 to 65 times). Written to a temporary file
-    first, so a run stopped mid-write never leaves a broken file that a resumed run would trust."""
+def write_atomically(path, content):
+    """Write bytes to a temporary file first, then rename it, so a run stopped mid-write never
+    leaves a broken file that a later run would trust because it exists."""
     temporary = path.with_name(path.name + ".partial")
-    temporary.write_bytes(gzip.compress(json.dumps(data).encode()))
+    temporary.write_bytes(content)
     temporary.replace(path)
+
+
+def utc_now():
+    """The current time in UTC, to the second, as ISO text."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def start_listing():
+    """Save when this listing started, unless an earlier run today already did. Returns that time.
+
+    The first run of a new listing also says if the one before it never finished, since that one
+    is left as it is.
+    """
+    started_file = RAW_DIR / STARTED_FILE
+    if not started_file.exists():
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        earlier = sorted(d for d in RAW_DIR.parent.iterdir() if d.is_dir() and d.name < RAW_DIR.name)
+        if earlier and not (earlier[-1] / COMPLETE_FILE).exists():
+            print(f"The unfinished listing in {earlier[-1].name} is abandoned and a new one starts: "
+                  "pages saved on an earlier day miss the markets settled since")
+        write_atomically(started_file, json.dumps({"started": utc_now()}).encode())
+    return json.loads(started_file.read_text())["started"]
+
+
+def save_gzip_json(path, data):
+    """Save data as gzipped JSON (listing pages shrink 20 to 65 times), written atomically."""
+    write_atomically(path, gzip.compress(json.dumps(data).encode()))
 
 
 def read_gzip_json(path):
@@ -93,7 +119,7 @@ def busy_series(series, min_contracts=MIN_CONTRACTS):
 def fetch_series_markets(series_ticker):
     """List one series' settled markets from both tiers, saving every page. Returns how many were listed.
 
-    Pages already saved are reused, so a stopped run picks up where it left off.
+    Pages already saved are reused, so a run stopped earlier the same day picks up where it left off.
     """
     folder = RAW_DIR / series_ticker
     folder.mkdir(parents=True, exist_ok=True)
@@ -124,7 +150,12 @@ def fetch_series_markets(series_ticker):
 
 
 def fetch_all_series_markets():
-    """List the settled markets of every busy series. Returns (markets listed, series that failed)."""
+    """List the settled markets of every busy series. Returns (markets listed, series that failed).
+
+    Once every series is listed, the listing's start and finish times (UTC) are saved with it: a
+    market that settled in between may or may not be in it.
+    """
+    started = start_listing()
     series = busy_series(fetch_series())
     total = 0
     failed = []
@@ -135,12 +166,16 @@ def fetch_all_series_markets():
             total += listed
             print(f"series {i}/{len(series)} {s['ticker']}: {listed:,} markets (total {total:,})")
         except (requests.HTTPError, RuntimeError) as error:
-            # Its saved pages are kept, so the next run continues this series from where it failed
+            # Its saved pages are kept, so the next run today continues this series from where it failed
             print(f"    series {s['ticker']} failed: {error}")
             failed.append(s["ticker"])
 
-    if not failed:  # every series listed to its last page: the next run starts a new listing
-        (RAW_DIR / COMPLETE_FILE).write_text(json.dumps({"series": len(series), "markets": total}))
+    complete_file = RAW_DIR / COMPLETE_FILE
+    # Every series listed to its last page: a later day's run starts a new listing. Written only
+    # once, so a rerun today (to retry failed price downloads) doesn't move the finish time
+    if not failed and not complete_file.exists():
+        write_atomically(complete_file, json.dumps({"series": len(series), "markets": total,
+                                                    "started": started, "finished": utc_now()}).encode())
     return total, failed
 
 
@@ -249,7 +284,8 @@ def fetch_event(market):
     event_file = EVENTS_DIR / f"{market['event_ticker']}.json"
     if not event_file.exists():
         EVENTS_DIR.mkdir(parents=True, exist_ok=True)
-        event_file.write_text(json.dumps(get_with_retry(f"{BASE_URL}/events/{market['event_ticker']}", {})))
+        event = get_with_retry(f"{BASE_URL}/events/{market['event_ticker']}", {})
+        write_atomically(event_file, json.dumps(event).encode())
         time.sleep(PAUSE)
 
 
@@ -270,7 +306,9 @@ def fetch_price_history(market, cutoff):
             continue
         tier, candles = fetch_from_either_tier(tiers, start_ts, end_ts, CANDLE_MINUTES[kind])
         tiers.sort(key=lambda t: t[0] != tier)  # the next request goes straight to the tier that worked
-        out_file.write_text(json.dumps({"ticker": market["ticker"], "tier": tier, "candlesticks": candles}))
+        # A .partial file left by a stopped write is never read, and is overwritten here
+        write_atomically(out_file, json.dumps({"ticker": market["ticker"], "tier": tier,
+                                               "candlesticks": candles}).encode())
 
     if not market.get("title"):
         fetch_event(market)

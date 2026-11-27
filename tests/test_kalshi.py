@@ -169,21 +169,78 @@ def test_one_failing_series_does_not_stop_the_listing(fake_api, raw_dirs, monkey
     assert not (kalshi.RAW_DIR / kalshi.COMPLETE_FILE).exists()  # so the next run resumes this listing
 
 
-def test_a_finished_listing_is_marked_complete(fake_api, raw_dirs, monkeypatch):
+def test_a_finished_listing_is_marked_complete_with_when_it_started_and_finished(fake_api, raw_dirs, monkeypatch):
     monkeypatch.setattr(kalshi, "fetch_series", lambda: [{"ticker": "GOOD", "volume_fp": "5000000"}])
+    times = iter(["2026-11-26T08:00:00+00:00", "2026-11-26T09:30:00+00:00"])
+    monkeypatch.setattr(kalshi, "utc_now", lambda: next(times))
     fake_api(lambda url, params: page([market()]))
 
     kalshi.fetch_all_series_markets()
 
-    assert json.loads((kalshi.RAW_DIR / kalshi.COMPLETE_FILE).read_text()) == {"series": 1, "markets": 2}
+    assert json.loads((kalshi.RAW_DIR / kalshi.COMPLETE_FILE).read_text()) == {
+        "series": 1, "markets": 2, "started": "2026-11-26T08:00:00+00:00", "finished": "2026-11-26T09:30:00+00:00"}
 
 
-def test_a_stopped_listing_is_resumed_on_a_later_day(tmp_path):
-    (tmp_path / "2026-11-20").mkdir()
-    (tmp_path / "2026-11-20" / kalshi.COMPLETE_FILE).write_text("{}")
+def test_a_listing_resumed_the_same_day_keeps_its_start_time(fake_api, raw_dirs, monkeypatch):
+    monkeypatch.setattr(kalshi, "fetch_series", lambda: [{"ticker": "GOOD", "volume_fp": "5000000"}])
+    times = iter(["2026-11-26T08:00:00+00:00", "2026-11-26T11:00:00+00:00", "2026-11-26T12:00:00+00:00"])
+    monkeypatch.setattr(kalshi, "utc_now", lambda: next(times))
+    api_up = False
+    fake_api(lambda url, params: page([market()]) if api_up else RuntimeError("gave up"))
+
+    kalshi.fetch_all_series_markets()  # stopped at 08:00 by a failing series
+    api_up = True
+    kalshi.fetch_all_series_markets()  # resumed and finished at 11:00
+    finished = (kalshi.RAW_DIR / kalshi.COMPLETE_FILE).read_text()
+    kalshi.fetch_all_series_markets()  # a rerun at 12:00, e.g. to retry failed price downloads
+
+    complete = json.loads(finished)
+    assert (complete["started"], complete["finished"]) == ("2026-11-26T08:00:00+00:00", "2026-11-26T11:00:00+00:00")
+    assert (kalshi.RAW_DIR / kalshi.COMPLETE_FILE).read_text() == finished  # the rerun doesn't move the finish
+
+
+def test_a_stopped_listing_is_resumed_only_on_the_day_it_started(tmp_path):
     (tmp_path / "2026-11-25").mkdir()  # started yesterday, never finished
+    (tmp_path / "2026-11-26").mkdir()  # started today, never finished
 
-    assert kalshi.listing_folder(tmp_path, today=date(2026, 11, 26)) == tmp_path / "2026-11-25"
+    assert kalshi.listing_folder(tmp_path, today=date(2026, 11, 26)) == tmp_path / "2026-11-26"
+    assert kalshi.listing_folder(tmp_path, today=date(2026, 11, 27)) == tmp_path / "2026-11-27"
+
+
+def test_a_listing_stopped_on_an_earlier_day_is_abandoned_so_markets_settled_since_are_listed(
+        fake_api, monkeypatch, tmp_path, capsys):
+    series = [{"ticker": "KXFEDDECISION", "category": "Economics", "volume_fp": "660333132.00"},
+              {"ticker": "BAD", "category": "Economics", "volume_fp": "5000000.00"}]
+    settled = [market("A")]
+    bad_fails = True
+
+    def answer(url, params):
+        if url == f"{kalshi.BASE_URL}/series":
+            return {"series": series}
+        if params["series_ticker"] == "BAD":
+            return RuntimeError("gave up") if bad_fails else page([])
+        return page([]) if "/historical/" in url else page(list(settled))
+
+    fake_api(answer)
+    # Day 1: KXFEDDECISION is listed to its last page, but BAD fails, so the listing never finishes
+    monkeypatch.setattr(kalshi, "RAW_DIR", kalshi.listing_folder(tmp_path, today=date(2026, 11, 25)))
+    kalshi.fetch_all_series_markets()
+    # Day 2: another KXFEDDECISION market has settled since, and BAD works again
+    settled.append(market("B"))
+    bad_fails = False
+    monkeypatch.setattr(kalshi, "RAW_DIR", kalshi.listing_folder(tmp_path, today=date(2026, 11, 26)))
+    capsys.readouterr()
+
+    total, failed = kalshi.fetch_all_series_markets()
+
+    assert kalshi.RAW_DIR == tmp_path / "2026-11-26"
+    assert (total, failed) == (2, [])
+    assert [m["ticker"] for m in kalshi.load_markets(kalshi.RAW_DIR)] == ["A", "B"]  # B wasn't on day 1's last page
+    assert (kalshi.RAW_DIR / kalshi.COMPLETE_FILE).exists()
+    # Day 1's folder is left as it was
+    assert [m["ticker"] for m in kalshi.load_markets(tmp_path / "2026-11-25")] == ["A"]
+    assert not (tmp_path / "2026-11-25" / kalshi.COMPLETE_FILE).exists()
+    assert "The unfinished listing in 2026-11-25 is abandoned" in capsys.readouterr().out
 
 
 def test_a_new_listing_starts_after_a_finished_one(tmp_path):
@@ -291,14 +348,49 @@ def test_price_history_saves_daily_and_hourly_candles(fake_api, raw_dirs):
     assert (kalshi.PRICES_DIR / "hourly" / "KXFEDDECISION-26SEP-H0.json").exists()
 
 
+CANDLE = {"end_period_ts": 1789531200, "price": {"close": "0.1200", "mean": "0.1266"}, "volume": "6893332.36"}
+SAVED_PRICES = {"ticker": "KXFEDDECISION-26SEP-H0", "tier": "historical", "candlesticks": [CANDLE]}
+
+
 def test_price_history_skips_files_already_downloaded(fake_api, raw_dirs):
     for kind in kalshi.CANDLE_MINUTES:
-        (kalshi.PRICES_DIR / kind / "KXFEDDECISION-26SEP-H0.json").write_text("{}")
+        (kalshi.PRICES_DIR / kind / "KXFEDDECISION-26SEP-H0.json").write_text(json.dumps(SAVED_PRICES))
     calls = fake_api(lambda url, params: pytest.fail("nothing should be requested"))
 
     kalshi.fetch_price_history(listed(), CUTOFF)
 
     assert calls == []
+
+
+def test_a_price_file_whose_write_was_cut_off_is_ignored_and_downloaded_again(fake_api, raw_dirs):
+    daily = kalshi.PRICES_DIR / "daily"
+    (daily / "KXFEDDECISION-26SEP-H0.json.partial").write_text(json.dumps(SAVED_PRICES)[:40])  # a stopped write
+    markets = pd.DataFrame({"market_id": ["kalshi:KXFEDDECISION-26SEP-H0"]})
+    assert normalize.normalize_kalshi_prices(markets, prices_dir=kalshi.PRICES_DIR).empty  # never read
+    calls = fake_api(lambda url, params: {"candlesticks": [CANDLE]})
+
+    kalshi.fetch_price_history(listed(), CUTOFF)
+
+    assert len(calls) == 2  # daily and hourly
+    assert json.loads((daily / "KXFEDDECISION-26SEP-H0.json").read_text()) == SAVED_PRICES
+    assert sorted(p.name for p in daily.iterdir()) == ["KXFEDDECISION-26SEP-H0.json"]  # no temporary file left
+
+
+def test_a_price_write_stopped_halfway_leaves_no_file_a_later_run_would_skip(fake_api, raw_dirs, monkeypatch):
+    fake_api(lambda url, params: {"candlesticks": [CANDLE]})
+
+    def cut_off(path, content, *args, **kwargs):
+        with open(path, "wb" if isinstance(content, bytes) else "w") as f:
+            f.write(content[:40])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(kalshi.Path, "write_bytes", cut_off)
+    monkeypatch.setattr(kalshi.Path, "write_text", cut_off)
+
+    with pytest.raises(OSError):
+        kalshi.fetch_price_history(listed(), CUTOFF)
+
+    assert not (kalshi.PRICES_DIR / "daily" / "KXFEDDECISION-26SEP-H0.json").exists()  # so the next run asks again
 
 
 def test_a_market_that_moved_tier_is_found_in_the_other_one(fake_api, raw_dirs):

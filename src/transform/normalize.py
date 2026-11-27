@@ -216,9 +216,20 @@ def build_polymarket_tables(verbose=False):
     return markets, prices
 
 
+def latest_kalshi_listing(markets_dir):
+    """The newest dated folder whose listing finished, and the names of the newer, unfinished ones
+    skipped for it. An unfinished listing is missing whole series, so it is never used."""
+    folders = sorted(d for d in markets_dir.iterdir() if d.is_dir()) if markets_dir.exists() else []
+    finished = [d for d in folders if (d / kalshi.COMPLETE_FILE).exists()]
+    if not finished:
+        raise RuntimeError(f"No finished Kalshi listing in {markets_dir}: run python -m extract.kalshi "
+                           "(again, if a run was stopped) until it finishes")
+    return finished[-1], [d.name for d in folders if d > finished[-1]]
+
+
 def build_kalshi_tables(verbose=False):
-    """Kalshi's (markets, prices) tables from its latest market listing and the saved candles, not validated yet."""
-    latest = sorted(d for d in KALSHI_MARKETS_DIR.iterdir() if d.is_dir())[-1]
+    """Kalshi's (markets, prices) tables from its latest finished market listing and the saved candles, not validated yet."""
+    latest, skipped = latest_kalshi_listing(KALSHI_MARKETS_DIR)
     raw_markets = kalshi.load_markets(latest)
     # The folders are read now, not when this module was imported, so tests can point them elsewhere
     markets = normalize_kalshi_markets(raw_markets, events_dir=kalshi.EVENTS_DIR)
@@ -227,8 +238,8 @@ def build_kalshi_tables(verbose=False):
     prices = normalize_kalshi_prices(markets, prices_dir=kalshi.PRICES_DIR)
 
     if verbose:
-        if not (latest / kalshi.COMPLETE_FILE).exists():
-            print(f"Warning: the Kalshi listing in {latest.name} hasn't finished; rerun python -m extract.kalshi")
+        if skipped:
+            print(f"Skipped the unfinished Kalshi listing in {', '.join(skipped)}; using {latest.name}")
         # The extractor already kept only yes/no markets open at least a day with enough contracts
         print(f"Kalshi candidate markets ({latest.name}): {len(raw_markets)}")
         print(f"With at least ${MIN_VOLUME:,} traded: {big_enough_count}")

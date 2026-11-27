@@ -238,22 +238,52 @@ def test_a_kalshi_snapshot_never_uses_a_candle_that_ends_after_the_target(tmp_pa
     snapshots_schema.validate(snapshots)
 
 
-def test_kalshi_tables_are_built_from_the_latest_listing(monkeypatch, tmp_path):
-    folder = tmp_path / "markets" / "2026-11-26"
-    (folder / "KXFEDDECISION").mkdir(parents=True)
-    kalshi.save_gzip_json(folder / "series.json.gz", {"series": [{"ticker": "KXFEDDECISION", "category": "Economics"}]})
-    listed = {k: v for k, v in kalshi_market().items() if k not in ("series_ticker", "category")}
-    kalshi.save_gzip_json(folder / "KXFEDDECISION" / "historical_0000.json.gz", {"cursor": "", "markets": [listed]})
-    save_candles(tmp_path / "prices", "daily", "KXFEDDECISION-26SEP-H0", [HISTORICAL_NO_TRADE, HISTORICAL_CANDLE])
+@pytest.fixture
+def kalshi_dirs(monkeypatch, tmp_path):
+    """Point the Kalshi folders at a temp folder; returns the folder that holds the listings."""
     monkeypatch.setattr(normalize, "KALSHI_MARKETS_DIR", tmp_path / "markets")
     monkeypatch.setattr(kalshi, "PRICES_DIR", tmp_path / "prices")
     monkeypatch.setattr(kalshi, "EVENTS_DIR", tmp_path / "events")
+    return tmp_path / "markets"
+
+
+def save_listing(folder, tickers, finished=True):
+    """A listing folder as the extractor saves it: the series list and one page of one series' markets."""
+    (folder / "KXFEDDECISION").mkdir(parents=True)
+    kalshi.save_gzip_json(folder / "series.json.gz", {"series": [{"ticker": "KXFEDDECISION", "category": "Economics"}]})
+    listed = [{k: v for k, v in kalshi_market(ticker).items() if k not in ("series_ticker", "category")}
+              for ticker in tickers]
+    kalshi.save_gzip_json(folder / "KXFEDDECISION" / "historical_0000.json.gz", {"cursor": "", "markets": listed})
+    if finished:  # as the first download wrote it, before start and finish times were saved too
+        (folder / kalshi.COMPLETE_FILE).write_text(json.dumps({"series": 1, "markets": len(tickers)}))
+
+
+def test_kalshi_tables_are_built_from_the_latest_listing(kalshi_dirs, tmp_path):
+    save_listing(kalshi_dirs / "2026-11-26", ["KXFEDDECISION-26SEP-H0"])
+    save_candles(tmp_path / "prices", "daily", "KXFEDDECISION-26SEP-H0", [HISTORICAL_NO_TRADE, HISTORICAL_CANDLE])
 
     markets, prices = normalize.build_kalshi_tables()
 
     assert markets["market_id"].tolist() == ["kalshi:KXFEDDECISION-26SEP-H0"]
     assert markets["category"].tolist() == ["Economics"]  # from the series list
     assert prices["price"].tolist() == [0.12]  # the day without a trade is skipped
+
+
+def test_an_unfinished_kalshi_listing_is_never_used(kalshi_dirs):
+    save_listing(kalshi_dirs / "2026-11-26", ["KXFEDDECISION-26SEP-H0"], finished=False)
+
+    with pytest.raises(RuntimeError, match="python -m extract.kalshi"):
+        normalize.build_kalshi_tables()
+
+
+def test_a_newer_unfinished_kalshi_listing_is_skipped_for_the_latest_finished_one(kalshi_dirs, capsys):
+    save_listing(kalshi_dirs / "2026-11-20", ["FINISHED"])
+    save_listing(kalshi_dirs / "2026-11-26", ["UNFINISHED"], finished=False)
+
+    markets, _ = normalize.build_kalshi_tables(verbose=True)
+
+    assert markets["market_id"].tolist() == ["kalshi:FINISHED"]
+    assert "Skipped the unfinished Kalshi listing in 2026-11-26; using 2026-11-20" in capsys.readouterr().out
 
 
 def test_normalized_tables_combine_the_platforms_asked_for(monkeypatch):
