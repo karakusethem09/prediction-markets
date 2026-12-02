@@ -6,6 +6,8 @@
 
 **[Read the full report (PDF)](docs/thesis.pdf)** ([Markdown version](docs/thesis.md)): the data, methods, results and limitations of everything below in one document, with a source for every number.
 
+**[See the poster (PDF)](docs/poster.pdf)**: the project at a glance, as big charts with few words.
+
 Every day, people around the world try to predict the future: who will win an election, whether the central bank will cut rates, which team will win on Sunday. On a prediction market they back those predictions with money by buying and selling contracts that pay $1 if the event happens. The market price reflects the prices at which participants are willing to buy and sell those contracts, so it works as the crowd's combined estimate of the probability. A "Yes" share trading at 70 cents means the market thinks there is a 70% chance it will happen.
 
 A single market is just one guess, and one guess can't be right or wrong about a probability. If something priced at 70% doesn't happen, the market wasn't necessarily wrong, because 30% outcomes happen all the time. So I got curious about a bigger question: **what happens when you add thousands of these markets together?** Of all the things the crowd priced at 70%, did about 70% actually happen? Of everything priced at 10%, did about one in ten come true?
@@ -83,16 +85,16 @@ The only way to test the trade at prices a buyer could actually have paid is to 
 
 The rules were fixed on 2026-10-21, before any data was collected. A market is entered at the first collector run once its scheduled end is 7 days or less away (within a day of that mark), if it has at least $100,000 traded at that moment, and it is a Group A position if its **best ask** (the price a buyer actually pays) is in [0.20, 0.30). One contract is held until the market officially settles. The verdict comes after 100 settled positions: the test supports the historical finding only if the return at the best ask is positive *and* the lower end of its 95% range is above zero.
 
-Status as of 2026-11-26 ([full results](docs/election_2026_forward_test_results.md), and the **Forward Test — Election 2026** page of the [live dashboard](https://polymarket-calibration.streamlit.app)):
+Status as of 2026-12-01 ([full results](docs/election_2026_forward_test_results.md), and the **Forward Test — Election 2026** page of the [live dashboard](https://polymarket-calibration.streamlit.app)):
 
 | | |
 |---|---|
-| Verdict | **Pending:** 20 of the 100 settled positions it needs |
-| Positions recorded | 29, in 28 separate events (20 settled, 8 unresolved, 1 void) |
-| Settled positions that won | **2 of 20** (10.0%), at an average entry ask of 0.242 |
-| Return at the best ask, one contract each, before fees | **−58.7%** (95% range: −100.0% to 5.3%) |
+| Verdict | **Pending:** 23 of the 100 settled positions it needs |
+| Positions recorded | 29, in 28 separate events (23 settled, 5 unresolved, 1 void) |
+| Settled positions that won | **2 of 23** (8.7%), at an average entry ask of 0.245 |
+| Return at the best ask, one contract each, before fees | **−64.5%** (95% range: −100.0% to −9.2%) |
 
-So far this points against the historical finding. Historically, Group A contracts won 33.3% of the time; if that were the true rate, 2 or fewer wins in 20 independent positions would happen with probability 0.018. It is still provisional: the sample is small, the range is wide, and 12 of the 29 positions are election markets entered in three runs, whose outcomes are related. Nine of the 29 are single sports matches; the 8 that settled did so a median of 1.6 hours after entry, because a match's scheduled end is set days after it is played. The other settled positions were held about a week. The numbers will change as more positions settle.
+So far this points against the historical finding. Historically, Group A contracts won 33.3% of the time; if that were the true rate, 2 or fewer wins in 23 independent positions would happen with probability 0.007. It is still provisional: the sample is small, the range is wide, and 12 of the 29 positions are election markets entered in three runs, whose outcomes are related. Nine of the 29 are single sports matches; the 8 that settled did so a median of 1.6 hours after entry, because a match's scheduled end is set days after it is played. The other settled positions were held about a week. The numbers will change as more positions settle.
 
 ## Polymarket and Kalshi, measured the same way
 
@@ -189,6 +191,7 @@ python -m extract.kalshi                        # Kalshi markets + candles (safe
 python src/load/postgres.py --platform kalshi   # load Kalshi into the local database, keeping Polymarket's rows
 python src/analysis/platform_comparison.py      # the Polymarket vs Kalshi report and its tables
 python src/report/build_thesis.py               # docs/thesis.pdf from docs/thesis.md (needs Chrome or Chromium)
+python src/report/build_poster.py               # docs/poster.pdf from the tables in docs/data/ (needs Chrome or Chromium)
 
 streamlit run app/dashboard.py        # open the dashboard at http://localhost:8501
 ```
@@ -218,6 +221,7 @@ src/analysis/       calibration.py, bootstrap.py: the calibration math, chart an
                     forward_test_results.py, forward_test_report.py, forward_test_figure.py: forward-test audit and results
 src/forward_test/   the forward-test collector (python -m forward_test): rules, order books, storage
 src/report/         build_thesis.py: docs/thesis.md to docs/thesis.pdf
+                    build_poster.py: the poster, docs/poster.pdf, drawn from the tables in docs/data/
 sql/                schema.sql (markets, price_history, snapshots, processing_status, pipeline_runs),
                     forward_test.sql, migrations/, supabase_security.sql
 notebooks/          the calibration analysis write-up
