@@ -1,7 +1,7 @@
 measure,forward_test,historical
-Win rate,0.1,0.333
-Average entry price,0.2424,0.25
-Edge (win rate - average price),-0.1424,0.083
-"Gross ROI, one contract each",-0.5874587458745876,0.333
-Settled positions,20.0,390.0
-Distinct events,20.0,356.0
+Win rate,0.08695652173913043,0.333
+Average entry price,0.24513043478260868,0.25
+Edge (win rate - average price),-0.15817391304347825,0.083
+"Gross ROI, one contract each",-0.6452642781128061,0.333
+Settled positions,23.0,390.0
+Distinct events,23.0,356.0
